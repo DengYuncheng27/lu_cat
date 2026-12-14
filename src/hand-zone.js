@@ -60,7 +60,7 @@ export function createHandZone(canvas,camera,model,profile,hit,head) {
       side=surfacePoint.dot(cheekAxis)/headRadius;
     }
     side=clamp(side,-1.45,1.45);
-    return {side,height:clamp(offset.dot(up),-1,1),horizontal,vertical,
+    return {side,depth:-point.applyMatrix4(camera.matrixWorldInverse).z,height:clamp(offset.dot(up),-1,1),horizontal,vertical,
       reach:clamp((2.13-distance)/.88,0,1),speedScale:rect.height/pixelWidth,
       faceScale:pixelWidth,contact:!!surfaceHit};
   }

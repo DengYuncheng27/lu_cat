@@ -16,12 +16,15 @@ const version=(url,data)=>url+'?v='+createHash('sha256').update(data).digest('he
 for(const [key,url] of Object.entries(assets)){
   try{media[key]=await readFile(join(dest,url))}
   catch(error){
-    if(key!=='cat'||error.code!=='ENOENT')throw error;
+    if(!['cat','touch'].includes(key)||error.code!=='ENOENT')throw error;
     continue;
   }
   urls[key]=version(url,media[key]);
 }
-const demo=!media.cat;
+const demo=!media.cat||!media.touch;
+for(const key of demo?['cat','touch']:['hand','fingers']){
+  delete media[key];delete urls[key];
+}
 async function bundle(resources){
   const plugin={name:'media',setup(api){
     api.onLoad({filter:/[\\/]assets\.js$/},()=>({contents:'export const assets='+JSON.stringify(resources)}));
@@ -37,8 +40,9 @@ const [template,css,code]=await Promise.all([readFile(join(src,'index.html'),'ut
 const html=demo?template.replaceAll('午后','芝麻').replaceAll('橘猫','奶牛猫'):template;
 let page=html.replace('./app.js',version('./app.js',code)).replace('./style.css',version('./style.css',css));
 if(!demo){
-  page=page.replace('</head>',`  <link rel="preload" as="fetch" href="${urls.cat}" crossorigin>\n</head>`)
-    .replace('id="loading"',`id="loading" data-bytes="${media.cat.length}"`);
+  const preloads=[urls.cat,urls.touch].map(url=>`  <link rel="preload" as="fetch" href="${url}" crossorigin>`).join('\n');
+  page=page.replace('</head>',preloads+'\n</head>')
+    .replace('id="loading"',`id="loading" data-bytes="${media.cat.length+media.touch.length}"`);
 }
 await Promise.all([['app.js',code],['style.css',css],['index.html',page]].map(([f,data])=>writeFile(join(dest,f),data)));
 if(offline){

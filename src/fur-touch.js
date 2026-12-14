@@ -1,4 +1,4 @@
-import {Vector3,Vector4,InstancedBufferAttribute,InstancedBufferGeometry,Float32BufferAttribute,MathUtils,DoubleSide,ShaderChunk} from 'three';
+import {Vector2,Vector3,Vector4,Matrix4,InstancedBufferAttribute,InstancedBufferGeometry,Float32BufferAttribute,MathUtils,DoubleSide,ShaderChunk} from 'three';
 
 // One groom guide in the GLB contains a root, mid point and tapered end.
 // Group close, slightly divergent fibres in one instanced draw. Skin weights
@@ -57,12 +57,48 @@ varying vec2 coatLight;
 uniform vec4 coatContact,oldTouch,trailingTouch;
 uniform vec3 coatDirection,oldSweep,trailingSweep;
 uniform vec3 chinLow,mittenLeft,mittenRight;
+uniform vec2 handWeight;
+uniform vec4 handPads[13];
+uniform vec3 fallDirection;
+float padShade=0.;
+float padDistance(vec3 p,vec4 s){
+  vec3 v=p-s.xyz;
+  return dot(v,v)*s.w;
+}
+// A soft cast under the wrist opens up with distance from the fur.
+float softCast(vec3 p,vec4 s){
+  vec3 v=p-s.xyz;
+  float h=max(dot(v,fallDirection),0.);
+  float rr=max(0.,dot(v,v)-h*h);
+  float spread=1.45*s.w+.48*h;
+  float a=max(0.,1.-rr/(spread*spread));
+  return a*a/(1.+205.*h*h);
+}
+// Evaluate both compression and the larger soft occlusion footprint
+// from the same posed pads. Only nearby fibres need the individual tests.
+float handPressure(vec3 point){
+  if(handWeight.x<=0.)return 0.;
+  float palm=padDistance(point,handPads[10]);
+  if(palm>96.)return 0.;
+  float d=100.,knuckle=100.;
+  for(int i=0;i<5;i++){
+    d=min(d,padDistance(point,handPads[i]));
+    knuckle=min(knuckle,padDistance(point,handPads[i+5]));
+  }
+  float close=min(d,knuckle);
+  float shade=.43*(1.-smoothstep(.85,8.5,close))+.107*(1.-smoothstep(4.,27.,close));
+  float wrist=max(softCast(point,handPads[11]),softCast(point,handPads[12]));
+  shade+=.26*(1.-smoothstep(.9,8.6,palm))+.33*wrist;
+  padShade=min(.57,shade)*handWeight.x;
+  return (1.-smoothstep(.76,5.4,d))*handWeight.y;
+}
 float pressure(vec3 p,vec4 tip){
   vec3 r=p-tip.xyz;
   return tip.w*(1.-smoothstep(.000004,.000652,dot(r,r)));
 }
 vec3 brush(vec3 point,vec3 n,float freeEnd){
-  float pad=pressure(point,coatContact);
+  float finger=handPressure(point);
+  float pad=max(finger,(1.-.44*handWeight.x)*pressure(point,coatContact));
   float linger=pressure(point,oldTouch)*(1.-pad);
   float release=pressure(point,trailingTouch)*(1.-pad)*(1.-linger);
   vec3 comb=coatDirection*pad+oldSweep*linger+trailingSweep*release;
@@ -85,7 +121,7 @@ void coatLighting(vec3 point){
   float pad=max(softShade(above-mittenLeft,vec3(.042,.024,.035)),
                 softShade(above-mittenRight,vec3(.042,.024,.035)));
   float nearPaw=pad*(1.-smoothstep(.007,.042,abs(d.y)));
-  float hand=.19*pressure(point,coatContact);
+  float hand=padShade+.069*pressure(point,coatContact);
   coatLight=vec2(min(.64,shade+.14*nearPaw+hand),pressure(point,oldTouch)+.63*pressure(point,trailingTouch));
 }`;
 const clusterShader=`
@@ -143,6 +179,28 @@ export function fitFurTouch(model){
   }
   const chin=anchor('jaw',0,.104,.055);
   const left=anchor('pawL',.003,.015,.075),right=anchor('pawR',-.078,.014,.015);
+  const handWeight={value:new Vector2()};
+  const handPads={value:Array.from({length:13},()=>new Vector4())};
+  const fallDirection={value:new Vector3()};
+  const toCoat=new Matrix4(),padLocal=new Vector3();
+  function placeHand(probes,camera,ratio,alpha,grip){
+    if(!probes){handWeight.value.set(0,0);return}
+    handWeight.value.set(alpha,alpha*Math.min(1,.11+1.20*grip));
+    toCoat.copy(fur.matrixWorld).invert().multiply(camera.matrixWorld);
+    fallDirection.value.set(.23,-.36,-1).transformDirection(toCoat);
+    function place(probe,index,width){
+      padLocal.copy(probe.p).applyMatrix4(toCoat);
+      const r=probe.radius*ratio*width;
+      handPads.value[index].set(padLocal.x,padLocal.y,padLocal.z,index<11?1/(r*r):r);
+    }
+    for(let i=0;i<5;i++){
+      place(probes[i],i,1.10);
+      place(probes[i+5],i+5,1.28);
+    }
+    place(probes[10],10,1.69);
+    place(probes[14],11,2.37);
+    place(probes[16],12,1.50);
+  }
   const updates=new Set();
   model.traverse(obj=>{
     if(!obj.isMesh||!obj.isSkinnedMesh||obj.userData.proxy)return;
@@ -172,7 +230,7 @@ export function fitFurTouch(model){
     m.onBeforeCompile=shader=>{
       shader.uniforms.coatContact=contact;
       shader.uniforms.coatDirection=direction;
-      Object.assign(shader.uniforms,{oldTouch,trailingTouch,oldSweep,trailingSweep,
+      Object.assign(shader.uniforms,{oldTouch,trailingTouch,oldSweep,trailingSweep,handWeight,handPads,fallDirection,
         chinLow:chin.uniform,mittenLeft:left.uniform,mittenRight:right.uniform});
       shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+contactShader+(isFur?clusterShader:''));
       if(isFur){
@@ -240,7 +298,7 @@ export function fitFurTouch(model){
     contact.value.set(current.x,current.y,current.z,travel>.037?0:contact.value.w);
     strength=nuzzle?.65*lean:MathUtils.clamp(.46+(s?.pressure||0)*.61,0,1);
   }
-  return {touch,release(){strength=0},update(dt){
+  return {touch,placeHand,release(){strength=0},update(dt){
     chin.follow();left.follow();right.follow();
     contact.value.w=MathUtils.damp(contact.value.w,strength,strength?17:6,dt);
     oldTouch.value.w*=Math.exp(-4.55*dt);

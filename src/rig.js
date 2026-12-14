@@ -208,7 +208,8 @@ export function createRig(model,clips,profile,onReaction=()=>{}){
     if(fresh&&(part!==lastPart||gesture==='press'||gesture==='tap'||gesture==='scratch'||gap>.18||gesture==='stroke')){
       const ear=part.startsWith('ear'),tailPart=part.startsWith('tail');
       const duration=ear?.54:tailPart?1.37:part==='nose'?.65:1.02;
-      const gain=gesture==='hold'?.57:gesture==='scratch'?1:gesture==='stroke'?.82:1;
+      const repeatRub=ear&&part===lastPart&&gap<.22&&gesture==='scratch';
+      const gain=repeatRub?.39:gesture==='hold'?.57:gesture==='scratch'?1:gesture==='stroke'?.82:1;
       poses.set(part,{start:time,duration,gain});
       if(!asleep&&(part!==lastPart||gap>.65||gesture==='press'))onReaction(partText[part]||'');
     }
@@ -345,7 +346,8 @@ export function createRig(model,clips,profile,onReaction=()=>{}){
     followCushion();
     model.updateMatrixWorld(true);
     fur?.update(dt);
-    const soothing=Math.max(.55*comfort+.21*knead,.79*lift,.5*motor.head,time-lastHold<.25?.48:0);
+    const soothing=Math.max(.55*comfort+.21*knead,.79*lift,1.09*chinRest,.5*motor.head,
+      time-lastHold<.25?.48+.49*comfort:0);
     eyes.update(dt,time,{...affection,look,lean:affection.amount,nap:smooth(settle*1.28),alert,quiet,relax:soothing});
     for(let i=0;i<2;i++){
       const w=whiskers[i].morphTargetInfluences;
@@ -359,5 +361,5 @@ export function createRig(model,clips,profile,onReaction=()=>{}){
     pickMaterial.dispose();
   }
   return {update,syncContacts,pet,release,call,setPose,classify,pickers,partPoints,dispose,bones,tail,triangles,boneCount:allBones.length,
-    offerHand,watch,nuzzle:caress.state,animationNames:clips.map(x=>x.name),renderMeshes,motor,state};
+    offerHand,placeHand:fur?.placeHand,watch,nuzzle:caress.state,animationNames:clips.map(x=>x.name),renderMeshes,motor,state};
 }

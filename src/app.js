@@ -1,5 +1,6 @@
 import {mountCatScene} from './scene.js';
 import {attachPetting} from './hand.js';
+import {createDemoHand} from './demo-hand.js';
 import {assets} from './assets.js';
 import {modelProfile,modelCredit} from './model.js';
 import {setupWishes} from './wishes.js';
@@ -114,9 +115,10 @@ surface.addEventListener('pointermove',e=>{
 },true);
 for(const event of ['pointercancel','pointerup'])surface.addEventListener(event,stopCameraPointer,true);
 surface.addEventListener('contextmenu',e=>e.preventDefault());
-surface.addEventListener('wheel',e=>{if(scene){e.preventDefault();scene.zoom(e.deltaY*(e.deltaMode===1?16:1))}},{passive:false});
+surface.addEventListener('wheel',e=>{if(scene){e.preventDefault();scene.zoom(e.deltaY*(e.deltaMode===1?16:1));pet.followView()}},{passive:false});
 const pet=attachPetting({
-  surface,hand:$('hand'),handFlexSrc:assets.fingers,handAnchor:[.01222,.06352],
+  surface,
+  onHand:__DEMO_CAT__?createDemoHand(surface,$('hand'),assets,()=>scene?.handSpan()||0):state=>scene?.setHand(state),
   soundEnabled:sound,reducedMotion:()=>reduced.matches,
   canPet:()=>!!scene && mode==='pet' && cameraPointer===null && !modalOpen(),
   renderer:{mapPoint(cx,cy){
@@ -124,7 +126,7 @@ const pet=attachPetting({
     return {x:cx/r.width,y:cy/r.height,part:hit?.part||null,hit,near:scene?.probeHand(x,y,hit)};
   }},
   getAffection:()=>scene?.getNuzzle().amount||0,
-  getHandSpan:()=>scene?.handSpan()||0,
+  getChin:()=>scene?.chinPoint(),
   getRestPoint(){
     const p=scene?.handRestPoint();
     if(!p)return null;
@@ -145,7 +147,6 @@ const pet=attachPetting({
   },
   onContactChange(active){room.classList.toggle('petting',active)}
 });
-$('hand').src=assets.hand;
 function soundLabel(){
   const b=$('sound');b.setAttribute('aria-pressed',String(sound));
   b.setAttribute('aria-label',sound?'关闭呼噜声':'开启呼噜声');b.title=b.getAttribute('aria-label');
@@ -220,7 +221,7 @@ async function loadCat(){
   for(const control of controls)control.inert=true;
   $('loading').hidden=false;$('retry').hidden=true;
   try{
-    scene=await mountCatScene(canvas,{modelUrl:assets.cat,rigProfile:modelProfile,
+    scene=await mountCatScene(canvas,{modelUrl:assets.cat,handUrl:assets.touch,rigProfile:modelProfile,
       environmentUrl:assets.room,environmentType:'hdr',fabricUrl:assets.fabric,fabricNormalUrl:assets.fabricNormal,
       onModelProgress({loaded,total}){
         const bytes=Number(loading.dataset.bytes)||total;

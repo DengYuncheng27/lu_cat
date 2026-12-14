@@ -84,86 +84,6 @@ function makeVoice(ctx, output) {
   };
 }
 
-// One sleeve and nine registered local finger photographs. Moving the contact
-// point with the fingertip keeps the fur response under the pad as it curls.
-function makeHandArt(hand, flexSrc, signal) {
-  const layer = document.createElement('div');
-  layer.dataset.handCursor = '';
-  layer.setAttribute('aria-hidden', 'true');
-  Object.assign(layer.style, { position: 'absolute', top: '0', left: '0', pointerEvents: 'none',
-    opacity: '0', zIndex: getComputedStyle(hand).zIndex, willChange: 'transform,opacity' });
-  hand.before(layer);
-  layer.append(hand);
-  Object.assign(hand.style, { left: '0', top: '0', position: 'absolute', opacity: '1', pointerEvents: 'none' });
-  const patch = document.createElement('canvas');
-  patch.width = 560; patch.height = 620;
-  Object.assign(patch.style, { position: 'absolute', inset: '0 auto auto 0', width: '35%', height: '31.746%', display: 'none' });
-  layer.append(patch);
-  const context = patch.getContext('2d'), atlas = new Image();
-  if (flexSrc) atlas.src = flexSrc;
-  // Pixel landmarks on the atlas crop. Adjacent photographs are matched at
-  // both the stationary cuff and the moving pad before mixing their texture.
-  const wrist = [405, 427], axis = [-0.786, -0.618];
-  const pad = phase => {
-    const mid = Math.min(phase, 0.5) * 2, curl = Math.max(phase - 0.5, 0) * 2;
-    return [(0.01222 + mid * 0.02572 + curl * 0.03172) * 1600,
-      (0.06352 + mid * 0.03148 + curl * 0.04320) * 1953];
-  };
-  function halfPlane(direction) {
-    const path = new Path2D();
-    const [x, y] = wrist, [nx, ny] = axis, extent = 1500;
-    const vx = -ny * extent, vy = nx * extent;
-    path.moveTo(x + vx, y + vy); path.lineTo(x - vx, y - vy);
-    path.lineTo(x - vx + nx * extent * direction, y - vy + ny * extent * direction);
-    path.lineTo(x + vx + nx * extent * direction, y + vy + ny * extent * direction);
-    path.closePath();
-    return path;
-  }
-  const sleeve = halfPlane(-1), fingers = halfPlane(1);
-  function drawFrame(frame) {
-    context.drawImage(atlas, (frame % 3) * 560, Math.floor(frame / 3) * 620, 560, 620, 0, 0, 560, 620);
-  }
-  function drawFingers(frame, to, weight) {
-    if (weight <= 0) return;
-    const from = pad(frame / 8);
-    const reach = (from[0] - wrist[0]) * axis[0] + (from[1] - wrist[1]) * axis[1];
-    const dx = (to[0] - from[0]) / reach, dy = (to[1] - from[1]) / reach;
-    const offset = wrist[0] * axis[0] + wrist[1] * axis[1];
-    context.save();
-    context.globalAlpha = weight;
-    context.transform(1 + dx * axis[0], dy * axis[0], dx * axis[1], 1 + dy * axis[1],
-      -dx * offset, -dy * offset);
-    drawFrame(frame);
-    context.restore();
-  }
-  let priorPhase = 0;
-  function pose(flex, anchor) {
-    const usable = context && atlas.complete && atlas.naturalWidth === 1680;
-    const phase = usable && flex > 0.002 ? Math.round(clamp(flex, 0, 1) * 512) / 512 : 0;
-    const to = pad(phase);
-    if (phase !== priorPhase) {
-      if (!!phase !== !!priorPhase) {
-        hand.style.clipPath = phase ? 'polygon(34.85% 0,100% 0,100% 100%,0 100%,0 31.6%,34.85% 31.6%)' : '';
-        patch.style.display = phase ? 'block' : 'none';
-      }
-      if (phase) {
-        const position = phase * 8, lo = Math.floor(position), mix = position - lo;
-        context.clearRect(0, 0, 560, 620);
-        context.save(); context.clip(sleeve); drawFrame(0); context.restore();
-        context.save(); context.clip(fingers);
-        drawFingers(lo, to, 1 - mix);
-        context.globalCompositeOperation = 'lighter';
-        drawFingers(Math.min(8, lo + 1), to, mix);
-        context.restore();
-      }
-      priorPhase = phase;
-    }
-    return [anchor[0] + to[0] / 1600 - 0.01222, anchor[1] + to[1] / 1953 - 0.06352];
-  }
-  signal.addEventListener('abort', () => { layer.before(hand); layer.remove(); }, { once: true });
-  return { layer, pose };
-}
-
 // Recent path in viewport heights. Localized reversals are scratches; a pass
 // across the whole back remains a stroke even when the hand turns at its end.
 function localReversals(points) {
@@ -189,26 +109,23 @@ function localReversals(points) {
 }
 
 export function attachPetting({
-  surface, hand, renderer, soundEnabled = false, reducedMotion = false,
-  onContactChange = () => {}, onSample = () => {}, handAnchor = [0.24, 0.18], handFlexSrc, getStrokePath, getRestPoint,
-  getAffection = () => 0, getHandSpan = () => 0, canPet = () => true,
+  surface, renderer, soundEnabled = false, reducedMotion = false,
+  onContactChange = () => {}, onSample = () => {}, onHand = () => {}, getChin, getStrokePath, getRestPoint,
+  getAffection = () => 0, canPet = () => true,
 }) {
   const listeners = new AbortController(), { signal } = listeners;
   const originalCursor = surface.style.cursor, originalTouch = surface.style.touchAction;
-  const originalTabIndex = surface.getAttribute('tabindex'), originalHandStyle = hand.getAttribute('style');
+  const originalTabIndex = surface.getAttribute('tabindex');
   if (originalTabIndex === null) surface.tabIndex = 0;
   surface.style.touchAction = 'none';
-  const art = makeHandArt(hand, handFlexSrc, signal);
 
   let enabled = !!option(soundEnabled), audio = null, voice = null, bus = null, disposed = false;
   let pointer = null, target = null, tip = null, contactPart = null;
   let keyboard = null, raf = 0, timer = 0, lastFrame = 0, lastMove = 0, lastStroke = -Infinity;
-  let handSide = 1, handScale = 1, offerTilt = 0;
-  let pressure = 0, angle = 0, opacity = 0, warmth = 0, speed = 0, heading = 0;
-  let flex = 0, scratchUntil = 0, scratchBeat = 0, lastEmitted = -Infinity, sampleActive = false;
-  let press = null, lastSamplePoint = null, sampleScreen = null, lastGrip = -Infinity, partPressAt = -Infinity;
+  let pressure = 0, warmth = 0, speed = 0, heading = 0, followUntil = 0;
+  let scratchUntil = 0, scratchBeat = 0, lastEmitted = -Infinity, sampleActive = false;
+  let edge = null, offer = null, press = null, lastSamplePoint = null, sampleScreen = null, partPressAt = -Infinity;
   const trail = [];
-  let handWidth = hand.offsetWidth, handHeight = hand.offsetHeight;
   let surfaceWidth = surface.clientWidth, surfaceHeight = surface.clientHeight;
 
   function wakeAudio() {
@@ -256,7 +173,8 @@ export function attachPetting({
   function sampleAt(at) { return renderer.mapPoint(at.x, at.y); }
   function position(hit) { return { x: hit.x, y: hit.y, hit: hit.hit, near:hit.near }; }
   function aim(at, now, start = false) {
-    if (!tip || start) {
+    if (!tip || start || (!press && !lastSamplePoint?.part && !lastSamplePoint?.near &&
+        Math.hypot(at.x - tip.x, at.y - tip.y) > surfaceHeight * .21)) {
       tip = { ...at };
       lastSamplePoint = sampleScreen = null;
       speed = heading = 0;
@@ -287,8 +205,9 @@ export function attachPetting({
         speed: 0, pressure: 0, gesture: 'leave' });
       sampleActive = false;
     }
-    target = sampleScreen = keyboard = null;
-    trail.length = 0; scratchUntil = 0; lastGrip = partPressAt = -Infinity;
+    edge = offer = target = sampleScreen = keyboard = null;
+    trail.length = 0; scratchUntil = 0; partPressAt = -Infinity;
+    onHand({ visible: false });
     mark(null);
     surface.style.cursor = originalCursor;
     schedule();
@@ -303,11 +222,10 @@ export function attachPetting({
     releasePointer();
     lift();
     tip = null;
-    angle = pressure = opacity = speed = heading = flex = warmth = 0;
+    pressure = speed = heading = warmth = 0;
     lastStroke = -Infinity; lastSamplePoint = null;
     voice?.levels(0, 0, true);
-    art.layer.style.opacity = '0';
-    art.pose(0, option(handAnchor));
+    onHand(null);
   }
   function pressed(e) {
     if (!canPet()) return;
@@ -323,6 +241,7 @@ export function attachPetting({
     press = { t: now, travel: 0, force: e.pressure || 0.5, engaged: false };
     const hit = sampleAt(pos);
     if (hit?.part) {
+      if (hit.part === 'chin') press.chin = pos;
       partPressAt = now;
       onSample({ ...position(hit), part: hit.part, down: true, within: true,
         dx: 0, dy: 0, speed: 0, pressure: press.force, gesture: 'press' });
@@ -387,7 +306,7 @@ export function attachPetting({
   }
   function frame(now) {
     raf = 0;
-    const dt = clamp((now - lastFrame) / 1000 || 1 / 60, 1 / 240, 0.05);
+    const dt = clamp((now - lastFrame) / 1000 || 1 / 60, 1 / 240, 0.1);
     lastFrame = now;
     if (keyboard) keyboardStep(now);
     let moving = false, fur = null, gesture = 'hover', distance = 0;
@@ -406,6 +325,23 @@ export function attachPetting({
       speed = ease(speed, velocity, dt, 13);
       if (!distance && now - lastMove > 150) speed = 0;
       fur = sampleAt(tip);
+      // The jaw can rise out from under a stationary pointer. Keep the
+      // original grip until the hand is lifted or deliberately moved away.
+      if (press && !press.chin && fur?.part === 'chin' && speed < .12) press.chin = { ...tip };
+      if (press?.chin) {
+        const anchor = getChin?.(),tx=tip.x-press.chin.x,ty=tip.y-press.chin.y;
+        if (!anchor || Math.hypot(tx,ty) > surfaceHeight*.062) press.chin = null;
+        else {
+          const movingChin = sampleAt({x:anchor.x+tx*.74,y:anchor.y+ty*.74+anchor.drop});
+          if (movingChin?.hit) fur=movingChin;
+        }
+      }
+      // Hold the invitation if a shoulder moves behind the stationary
+      // fingers for a moment on the way to a nuzzle.
+      if (press || distance > .25) offer = null;
+      else if (fur?.near) offer = {x:tip.x,y:tip.y,near:fur.near};
+      else if (offer && fur && (!fur.part || fur.part==='body') &&
+               Math.hypot(tip.x-offer.x,tip.y-offer.y)<2) fur.near=offer.near;
       if (distance > 0.25) heading = clamp((dx * 0.84 - dy * 0.48) / Math.max(distance, 1), -1, 1);
       if (now < scratchUntil) gesture = 'scratch';
       else if (velocity > 0.012 && distance > 0.19 && now - lastMove < 105) gesture = 'stroke';
@@ -447,57 +383,44 @@ export function attachPetting({
       voice.levels(purr, active ? rustle : 0, !active);
     }
     if (gesture === 'scratch') scratchBeat += Math.min(0.7, distance / Math.max(1, surfaceHeight) * 118);
-    if (active && (gesture === 'scratch' || gesture === 'hold')) lastGrip = now;
-    const holding = gesture === 'hold' && (active || press?.engaged);
-    const touchPhase = clamp((now - partPressAt) / 250, 0, 1);
-    const tapFlex = .39 * Math.sin(touchPhase * Math.PI);
-    const requestedFlex = active && gesture === 'scratch' ? (quiet ? 0.77 : 0.77 + 0.075 * Math.sin(scratchBeat)) :
-      holding ? 0.51 : gesture === 'hover' && target && now - lastGrip < 155 ? flex : Math.max(tapFlex,affection*.34);
-    const padTravel = Math.max(1, Math.hypot(handWidth * 0.05744, handHeight * 0.07468));
-    const shortSide = Math.min(surfaceWidth, surfaceHeight);
-    // A delayed render should lengthen the transition instead of advancing
-    // the photographed sleeve several visible steps in a single paint.
-    const maxCurlStep = Math.min(0.22 * shortSide * dt, clamp(shortSide * 0.0045, 1.5, 3.2)) / padTravel;
-    flex += clamp(ease(flex, requestedFlex, dt, 6.8) - flex, -maxCurlStep, maxCurlStep);
-    const tilt = target && now - lastMove < 140 ? heading * Math.min(speed * 5.8, 7.5) : 0;
-    const desiredAngle = quiet ? 0 : tilt * (gesture === 'scratch' ? 0.32 : 1);
-    angle += clamp(ease(angle, desiredAngle, dt, 8) - angle, -36 * dt, 36 * dt);
-    const showHand = !!target && !!(fur?.part||fur?.near);
-    // Present the hand from the offered side without switching it mid-stroke.
-    if(showHand && opacity<.035)handSide=fur.near?.horizontal<-.35?-1:1;
-    const projected=getHandSpan();
-    const fit=projected?clamp(projected/Math.max(1,handWidth*.286),.75,2.3):1;
-    handScale=opacity<.035?fit:ease(handScale,fit,dt,7);
-    const cheekAngle=fur?.near?Math.min(1,Math.abs(fur.near.horizontal)*1.4)*17:0;
-    offerTilt=opacity<.035?cheekAngle:ease(offerTilt,cheekAngle,dt,5);
-    opacity = ease(opacity, showHand ? 1 : 0, dt, 16);
-    if (tip) {
-      const [ax, ay] = art.pose(flex, option(handAnchor) || [0.24, 0.18]);
-      const x = tip.x - ax * handWidth, y = tip.y - ay * handHeight;
-      art.layer.style.transformOrigin = (ax * 100) + '% ' + (ay * 100) + '%';
-      art.layer.style.transform = `translate3d(${x.toFixed(2)}px,${y.toFixed(2)}px,0) rotate(${((angle+offerTilt)*handSide).toFixed(2)}deg) scale(${handScale*handSide},${handScale})`;
-      art.layer.style.opacity = opacity < 0.018 ? '0' : opacity.toFixed(3);
-      // A lowered hand casts a tighter shadow than a hovering wrist.
-      const lift = Math.round((1 - pressure) * 3);
-      art.layer.style.filter = `drop-shadow(1px ${2 + lift}px ${1 + lift}px rgba(46,28,17,0.24))`;
-      surface.style.cursor = showHand && !keyboard && hand.complete ? 'none' : originalCursor;
-    }
-    if (keyboard || moving || now - lastMove < 120 || Math.abs(flex - requestedFlex) > 0.003 ||
-        Math.abs(pressure - strength) > 0.025 || Math.abs(angle) > 0.12 ||
-        (showHand ? opacity < 0.993 : opacity > 0.015)) schedule();
+    // Lift over small gaps between an ear and a shoulder. Continue to
+    // follow the pointer without reporting a stroke on empty space.
+    const overCat = !!target && !!(fur?.part || fur?.near);
+    if (overCat) edge = { x:tip.x, y:tip.y, part:fur.part, t:now };
+    const inAir = !overCat && !!target && edge && now-edge.t < 210 &&
+      Math.hypot(tip.x-edge.x,tip.y-edge.y)<surfaceHeight*.14;
+    const showHand = overCat || !!inAir;
+    // Input owns the contact point. The fingers follow the current pose
+    // of the cat at render time, even when this pointer has stopped moving.
+    if (showHand) {
+      const touchPhase = clamp((now - partPressAt) / 250, 0, 1);
+      onHand({
+        ...position(fur), part: inAir ? edge.part : fur.part, visible: true,
+        inAir: !!inAir, down: !!press, underChin: !!press?.chin, quiet,
+        speed, gesture, pressure, scratchBeat, tap: Math.sin(touchPhase * Math.PI),
+        heading: now - lastMove < 140 ? heading : 0,
+      });
+    } else onHand({ visible: false });
+    surface.style.cursor = showHand && !keyboard ? 'none' : originalCursor;
+    if (keyboard || moving || inAir || now - lastMove < 145 || now - partPressAt < 265 ||
+        Math.abs(pressure - strength) > 0.025 || now < scratchUntil) schedule();
     // A still hand may be investigated at the nose; sampling does not require
     // a new pointer event and we can yield between those observations.
-    else if (press || (target && now - lastMove < 4200) || lingering > 0) schedule(54);
+    else if (press || (target && (now - lastMove < 4200 || now < followUntil)) || lingering > 0) schedule(54);
   }
 
+  function followView() {
+    if (!target) return;
+    offer = null;
+    followUntil = performance.now() + 850;
+    schedule();
+  }
   function measure() {
-    handWidth = hand.offsetWidth; handHeight = hand.offsetHeight;
-    art.layer.style.width = handWidth + 'px'; art.layer.style.height = handHeight + 'px';
     surfaceWidth = surface.clientWidth; surfaceHeight = surface.clientHeight;
-    if (tip) schedule();
+    followView();
   }
   const observer = new ResizeObserver(measure);
-  observer.observe(surface); observer.observe(hand);
+  observer.observe(surface);
   measure();
   surface.addEventListener('pointerdown', pressed, { signal });
   surface.addEventListener('pointermove', moved, { signal });
@@ -506,11 +429,10 @@ export function attachPetting({
   surface.addEventListener('pointerleave', e => { if (e.pointerType === 'mouse') lift(); }, { signal });
   surface.addEventListener('lostpointercapture', e => { if (e.pointerId === pointer) { pointer = press = null; lift(); } }, { signal });
   surface.addEventListener('keydown', key, { signal });
-  hand.addEventListener('load', measure, { signal });
   window.addEventListener('blur', reset, { signal });
   document.addEventListener('visibilitychange', () => { if (document.hidden) reset(); }, { signal });
   return {
-    setSound, callSound, reset, startGesture,
+    setSound, callSound, reset, followView, startGesture,
     destroy() {
       disposed = true;
       reset();
@@ -522,8 +444,6 @@ export function attachPetting({
       surface.style.touchAction = originalTouch;
       if (originalTabIndex === null) surface.removeAttribute('tabindex');
       else surface.setAttribute('tabindex', originalTabIndex);
-      if (originalHandStyle === null) hand.removeAttribute('style');
-      else hand.setAttribute('style', originalHandStyle);
     },
   };
 }

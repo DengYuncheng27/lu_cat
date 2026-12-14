@@ -7,6 +7,7 @@ import {furnish} from './room.js';
 import {createRig} from './rig.js';
 import {createHandZone} from './hand-zone.js';
 import {cushionShadow} from './contact.js';
+import {createReach} from './reach.js';
 
 const clamp=T.MathUtils.clamp,TAU=Math.PI*2;
 const directions={front:[.56,.20],side:[1.52,.225],overhead:[.19,1.32],top:[.19,1.32],rear:[3.17,.23]};
@@ -48,7 +49,14 @@ export async function mountCatScene(canvas,options={}){
   sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-2.4,right:2.4,top:2.4,bottom:-2.4,near:.55,far:11});
   sun.shadow.bias=-.00024;sun.shadow.normalBias=.0015;sun.shadow.radius=5;sun.shadow.blurSamples=7;
   const rim=new T.DirectionalLight(0xfff3e5,.68);rim.position.set(2.0,2.8,-3.0);scene.add(rim);
-  const gltf=__DEMO_CAT__?createDemoCat():await new GLTFLoader().loadAsync(modelUrl,options.onModelProgress);
+  async function loadPair(){
+    const loader=new GLTFLoader(),bytes=[0,0];
+    return Promise.all([modelUrl,options.handUrl].map((url,i)=>loader.loadAsync(url,event=>{
+      bytes[i]=event.loaded;
+      options.onModelProgress?.({loaded:bytes[0]+bytes[1]});
+    })));
+  }
+  const [gltf,handModel]=__DEMO_CAT__?[createDemoCat(),null]:await loadPair();
   const model=gltf.scene,unit=new T.Group();scene.add(unit);unit.add(model);
   model.traverse(o=>{if(o.userData?.rigProfile)rigProfile={...o.userData.rigProfile,...rigProfile}});
   model.traverse(o=>{
@@ -93,12 +101,14 @@ export async function mountCatScene(canvas,options={}){
   const faceTarget=anchors.forehead&&anchors.chin?
     anchors.forehead.bone.localToWorld(anchors.forehead.local.clone()).lerp(anchors.chin.bone.localToWorld(anchors.chin.local.clone()),.39):
     headSpace?headSpace.getWorldPosition(new T.Vector3()):target.clone();
-  // Frame both ears and the jaw. A small downward offset leaves room for the chest.
-  faceTarget.y-=height*.014;
+  // Allow the upper ear to rise during a cheek rub in close-up.
+  faceTarget.y+=height*.015;
   const frontDirection=new T.Vector3(...(rigProfile.forward||[0,0,1])).transformDirection(model.matrixWorld);
   const headWidth=Math.max(.32,(headSpan?.x||size.x*.40)*scale);
   const handZone=createHandZone(canvas,camera,model,rigProfile,(x,y)=>hit(x,y,true),headSpace);
-  const clearHand=()=>rig.offerHand(null);
+  scene.add(camera);
+  const hand=__DEMO_CAT__?null:createReach(handModel,rig,camera,scale);
+  const clearHand=()=>{rig.offerHand(null);hand?.set(null)};
   let framing='body';
   const shadows=cushionShadow(scene,renderer,rig);
   const views={...directions,...rigProfile.views};
@@ -113,10 +123,10 @@ export async function mountCatScene(canvas,options={}){
   function fit(){
     const tan=Math.tan(T.MathUtils.degToRad(camera.fov/2)),sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     if(framing==='face'){
-      const distance=Math.max(1.05,headWidth*.754/tan,headWidth*.74/(tan*camera.aspect));
+      const distance=Math.max(1.05,headWidth*.781/tan,headWidth*.765/(tan*camera.aspect));
       return clamp(distance*zoomLevel,1.05,9.5);
     }
-    // Reserve room above the controls for the front paws on shorter displays.
+    // Leave room for the front paws above the desktop controls.
     const usableHeight=clamp(1-172/viewH,.74,.817);
     const horizontal=tan*camera.aspect*.865,vertical=tan*usableHeight;
     if(activeView==='front')return rigProfile.compositionDistance*scale*1.075*Math.max(.817/usableHeight,1.47/camera.aspect)*zoomLevel;
@@ -199,6 +209,13 @@ export async function mountCatScene(canvas,options={}){
     }
     hitCache={x,y,at:now,epoch:screenEpoch,hit:result};return result;
   }
+  function chinPoint(){
+    const a=anchors.chin;
+    if(!a)return null;
+    a.bone.localToWorld(snuggled.copy(a.local)).project(camera);
+    const drop=.009*scale*camera.projectionMatrix.elements[5]*viewH/(2*radius);
+    return {x:(snuggled.x+1)*width*.5,y:(1-snuggled.y)*viewH*.5,drop};
+  }
   function projectPart(key){
     const wanted=key==='forehead'?'head':key==='cheekL'||key==='cheekR'?'head':key;
     let pts=rig.partPoints(wanted==='chin'?'head':wanted);
@@ -227,12 +244,19 @@ export async function mountCatScene(canvas,options={}){
     if(document.hidden){lastTimestamp=0;return}
     const interval=stamp-lastTimestamp;
     if(lastTimestamp&&interval<15)return;
-    const dt=lastTimestamp?Math.min(.05,interval/1000):1/30;
+    // Keep the cheek response in time with the pointer down to 10 fps.
+    // Still cap long pauses so that a suspended tab cannot skip a pose.
+    const dt=lastTimestamp?Math.min(.1,interval/1000):1/30;
     lastTimestamp=stamp;
-    rig.update(dt);shadows.update();cameraStep(dt);renderer.render(scene,camera);info.frames++;
+    rig.update(dt);shadows.update();cameraStep(dt);hand?.update(dt);renderer.render(scene,camera);info.frames++;
   }
   resize();if(camera.aspect<.9&&!rigProfile.views?.front){desiredYaw=yaw=.39}
-  cameraStep(0,true);rig.update(0);shadows.update();renderer.render(scene,camera);
+  cameraStep(0,true);rig.update(0);shadows.update();
+  // Compile and upload the first-person materials behind the near plane
+  // during loading. The first brush shouldn't have to wait for a shader.
+  if(hand){hand.root.position.z=.4;hand.root.visible=true}
+  renderer.render(scene,camera);
+  if(hand)hand.root.visible=false;
   const ro=new ResizeObserver(resize);ro.observe(canvas);
   frame=requestAnimationFrame(tick);
   function dispose(){
@@ -244,6 +268,7 @@ export async function mountCatScene(canvas,options={}){
     env.dispose();panoEnvironment?.dispose();panorama?.dispose();renderer.dispose();
   }
   const api={hit,pet:rig.pet,release:rig.release,call:rig.call,setPose:rig.setPose,setView,orbit,zoom,resize,projectPart,dispose,info,
+    setHand:hand?.set,chinPoint,
     handSpan:()=>viewH*scale*.089/(2*radius*Math.tan(T.MathUtils.degToRad(camera.fov/2))),
     probeHand:handZone.probe,handRestPoint:handZone.restPoint,offerHand:(near,sample)=>rig.offerHand(near,sample,camera),clearHand,getNuzzle:()=>({...rig.nuzzle}),
     getView:()=>activeView,getCamera:()=>({yaw,pitch,radius}),getPose:()=>({...rig.motor,...rig.state})};

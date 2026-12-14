@@ -1,4 +1,4 @@
-"""Send the app and a local-only character asset to the site, never to Git."""
+"""Send the app and local-only character assets to the site, never to Git."""
 import argparse
 from pathlib import Path
 import re
@@ -23,9 +23,10 @@ if git("status", "--porcelain"):
 revision = git("rev-parse", "HEAD")
 if git("rev-parse", "origin/main") != revision:
     raise SystemExit("Publish the version pushed to origin/main.")
-model = "dist/media/cat.glb"
-if not (root / model).is_file():
-    raise SystemExit("Missing local cat.glb. The demo cannot replace the live character.")
+models = ["dist/media/cat.glb", "dist/media/touch.glb"]
+for model in models:
+    if not (root / model).is_file():
+        raise SystemExit(f"Missing local {model}. The demo cannot replace the live character.")
 assets = git("ls-files", "dist/media").splitlines()
 if any(name.lower().endswith((".glb", ".gltf", ".blend", ".fbx")) for name in assets):
     raise SystemExit("Remove private model files from Git before deploying.")
@@ -33,7 +34,7 @@ subprocess.run(["node", "build.mjs"], cwd=root, check=True)
 with tempfile.TemporaryFile() as payload:
     with tarfile.open(mode="w:gz", fileobj=payload, compresslevel=5) as out:
         out.add(root / "server.mjs", arcname="server.mjs")
-        for name in ["dist/index.html", "dist/app.js", "dist/style.css", *assets, model]:
+        for name in ["dist/index.html", "dist/app.js", "dist/style.css", *assets, *models]:
             out.add(root / name, arcname=name.removeprefix("dist/"), recursive=False)
     print(f"Sending {revision[:10]} ({payload.tell()/1e6:.1f} MB)", flush=True)
     payload.seek(0)
