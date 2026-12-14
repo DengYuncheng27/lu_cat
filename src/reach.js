@@ -8,9 +8,9 @@ const smooth=x=>x*x*(3-2*x);
 
 // The wrist is solved around the distal pad, not around the sleeve. Work
 // in camera space so the index stays on the pointer as its joints curl.
-export function createReach(gltf,rig,camera,scale){
+export function createReach(gltf,rig,camera,scale,mobile=false){
   const hand=prepareHand(gltf),{root,bones,pads,fingers}=hand;
-  const surface=contactSurface(rig,camera),motion=gestures();
+  const surface=contactSurface(rig,camera,mobile?160:224),motion=gestures();
   camera.add(root);
   root.visible=false;
   const probes=[];
@@ -31,6 +31,8 @@ export function createReach(gltf,rig,camera,scale){
   const offset=new Vector3(),hitPoint=new Vector3();
   const actual=Object.fromEntries(digits.map(k=>[k,[0,0,0,0]]));
   const adjust=new Float32Array(5),free=new Float32Array(5);
+  const lastView=camera.matrixWorldInverse.clone();
+  let surfaceAge=0,lastAspect=0;
   let target=null,active=false,side=1,fade=0,reach=0,size=1;
   let brace=0,roll=0,elbow=0,clearance=0,air=0;
   function hide(){
@@ -60,7 +62,13 @@ export function createReach(gltf,rig,camera,scale){
     hand.visibility.value=visible;
     const pose=motion.update(dt,s,rig.nuzzle.amount,side,fresh);
     hand.contact.value=pose.grip;
-    surface.update();
+    // The depth field follows the cat, not the fingers. Reuse it briefly
+    // between poses, but always solve the moving hand and test the point hit.
+    surfaceAge+=dt;
+    if(!mobile||fresh||surfaceAge>=.055||lastAspect!==camera.aspect||!lastView.equals(camera.matrixWorldInverse)){
+      surface.update();
+      surfaceAge=0;lastAspect=camera.aspect;lastView.copy(camera.matrixWorldInverse);
+    }
     const projection=camera.projectionMatrix.elements;
     let x=(2*s.x-1)/projection[0],y=(1-2*s.y)/projection[5];
     // Yield to the approaching cheek to keep the closed eyelid clear.
@@ -73,7 +81,7 @@ export function createReach(gltf,rig,camera,scale){
     }
     const front=surface.at(x,y);
     let depth=s.hit? -hitPoint.fromArray(s.hit.point).applyMatrix4(camera.matrixWorldInverse).z:s.near?.depth??reach;
-    if(Number.isFinite(front))depth=s.hit?front:Math.min(depth,front);
+    if(Number.isFinite(front)&&(!surfaceAge||!s.hit))depth=s.hit?front:Math.min(depth,front);
     if(s.near && s.part==='body')depth=Math.min(depth,s.near.depth);
     // At an overlap, pull clear before easing back down to the next patch.
     reach=fresh?depth:Math.min(depth+.005*scale,damp(reach,depth,20,dt));
@@ -155,6 +163,7 @@ export function createReach(gltf,rig,camera,scale){
     root.updateMatrixWorld(true);
     hand.shade(tips,clearance/size);
     rig.placeHand?.(probes,camera,size/scale,visible,pose.grip);
+    return surfaceAge===0;
   }
   return {set,update,root,tips,palm};
 }

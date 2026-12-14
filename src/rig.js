@@ -3,6 +3,7 @@ import {attention} from './attention.js';
 import {createCaress} from './caress.js';
 import {installEyes} from './eyes.js';
 import {fitFurTouch} from './fur-touch.js';
+import {contactRay} from './hand-surface.js';
 
 const clamp=T.MathUtils.clamp;
 const joints=['pawL','pawR','hindPawL','hindPawR','earL','earR','tail','tailTip'];
@@ -13,11 +14,13 @@ const v=new T.Vector3(),q=new T.Quaternion(),eu=new T.Euler();
 // Contact is sampled many times per frame when finding an unobstructed
 // cheek or paw. Evaluate each weighted vertex once for that pose and reuse
 // the world-space triangles across the whole group of pointer queries.
-function pickMesh(mesh,mat,transforms){
+function pickMesh(mesh,mat,transforms,mobile){
   const geo=mesh.geometry,source=geo.attributes.position;
   if(!geo.boundingBox)geo.computeBoundingBox();
   const {x,y,z}=geo.boundingBox.getSize(new T.Vector3());
-  const step=Math.max(x,y,z)/(mesh.name==='Mikan_Face'?43:mesh.name==='Plume'?50:29);
+  // Face samples also frame the close-up and separate nose and chin hits.
+  const density=mesh.name==='Plume'?(mobile?32:50):(mobile?16:29);
+  const step=Math.max(x,y,z)/(mesh.name==='Mikan_Face'?43:density);
   const cells=new Map(),remap=new Uint32Array(source.count);
   const chosen=[],index=[],positions=[],joints=[],weights=[];
   const ji=geo.attributes.skinIndex,wt=geo.attributes.skinWeight;
@@ -43,8 +46,12 @@ function pickMesh(mesh,mat,transforms){
   proxyGeo.setIndex(index);
   const pick=new T.Mesh(proxyGeo,mat);
   pick.name=mesh.name;
+  const box=proxyGeo.boundingBox=new T.Box3();
+  proxyGeo.boundingSphere=new T.Sphere();
+  if(mobile)pick.raycast=contactRay(pick);
   const morph=mesh.name.startsWith('Lids'),vec=new T.Vector3();
   function sync(){
+    box.makeEmpty();
     for(let i=0,k=0;i<chosen.length;i++,k+=3){
       let px=positions[k],py=positions[k+1],pz=positions[k+2];
       if(morph){
@@ -61,15 +68,14 @@ function pickMesh(mesh,mat,transforms){
         w+=a*(m[2]*px+m[6]*py+m[10]*pz+m[14]);
       }
       world[k]=u;world[k+1]=v;world[k+2]=w;
+      box.expandByPoint(vec.fromArray(world,k));
     }
-    proxyGeo.computeBoundingBox();
-    if(!proxyGeo.boundingSphere)proxyGeo.boundingSphere=new T.Sphere();
-    proxyGeo.boundingBox.getBoundingSphere(proxyGeo.boundingSphere);
+    box.getBoundingSphere(proxyGeo.boundingSphere);
   }
   return {pick,sync,labels:chosen.map((_,i)=>mesh.skeleton.bones[joints[i*4]].name)};
 }
 
-export function createRig(model,clips,profile,onReaction=()=>{}){
+export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
   const bones={},renderMeshes=[];
   model.traverse(o=>{if(o.isBone)bones[o.name]=o;if(o.isMesh)renderMeshes.push(o)});
   const tail=profile.tailBones.map(name=>bones[name]);
@@ -127,7 +133,7 @@ export function createRig(model,clips,profile,onReaction=()=>{}){
     }
     // Only the actual skin and front of the eye are needed for contact.
     if(mesh.name.startsWith('Pupil'))continue;
-    const {pick:proxy,sync,labels:owners}=pickMesh(mesh,pickMaterial,transforms);
+    const {pick:proxy,sync,labels:owners}=pickMesh(mesh,pickMaterial,transforms,mobile);
     samplers.push(sync);pickers.push(proxy);
     const fixed=mesh.userData.part,labels=owners.map(name=>fixed||label(name));
     const stride=Math.max(1,Math.floor(labels.length/72));
@@ -152,7 +158,7 @@ export function createRig(model,clips,profile,onReaction=()=>{}){
   const caress=createCaress(model,bones,profile,onReaction,quiet);
   const eyes=installEyes(model);
   const watch=attention(model,quiet);
-  const fur=fitFurTouch(model);
+  const fur=fitFurTouch(model,mobile);
   const whiskers=['L','R'].map(side=>model.getObjectByName('Whiskers'+side));
   const poses=new Map();
   const motor=Object.fromEntries([...joints,'head','chin','body','nose'].map(k=>[k,0]));

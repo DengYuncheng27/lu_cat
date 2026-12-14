@@ -8,60 +8,95 @@ import {createRig} from './rig.js';
 import {createHandZone} from './hand-zone.js';
 import {cushionShadow} from './contact.js';
 import {createReach} from './reach.js';
+import {mobileBudget} from './render-budget.js';
 
 const clamp=T.MathUtils.clamp,TAU=Math.PI*2;
 const directions={front:[.56,.20],side:[1.52,.225],overhead:[.19,1.32],top:[.19,1.32],rear:[3.17,.23]};
 const snuggled=new T.Vector3(),local=new T.Vector3(),ndc=new T.Vector2();
 
+// Decode large embedded textures at phone resolution so their full-size
+// bitmaps never have to coexist with a second copy. Leave the smaller ear
+// maps and browsers using the standard image loader alone.
+function mobileTextures(parser){
+  const plugin={name:'mobileTextures'};
+  if(!parser.textureLoader.isImageBitmapLoader)return plugin;
+  class BitmapLoader extends T.ImageBitmapLoader{
+    load(url,done,progress,fail){
+      // Some engines can decode bitmaps but reject resize options.
+      return super.load(url,done,progress,()=>parser.textureLoader.load(url,done,progress,fail));
+    }
+  }
+  const bitmap=width=>new BitmapLoader(parser.options.manager).setOptions({
+    resizeWidth:width,resizeQuality:'medium',premultiplyAlpha:'none'
+  });
+  const face=bitmap(1536),other=bitmap(1024);
+  plugin.loadTexture=index=>{
+    const source=parser.json.textures[index].source;
+    const image=parser.json.images[source];
+    if(!image||!image.name||image.name.includes('Ear'))return null;
+    return parser.loadTextureImage(index,source,image.name==='Portrait'?face:other);
+  };
+  return plugin;
+}
+
 export async function mountCatScene(canvas,options={}){
   const {modelUrl,onReaction=()=>{},onCameraChange=()=>{}}=options;
   let rigProfile=options.rigProfile||{};
+  const mobile=matchMedia('(pointer: coarse)').matches;
+  const budget=mobile?mobileBudget():null;
   const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.VSMShadowMap;
+  renderer.shadowMap.autoUpdate=!mobile;renderer.shadowMap.needsUpdate=true;
   renderer.setClearColor('#c9bba9');
   const scene=new T.Scene();scene.background=new T.Color('#cdbfaf');
   scene.fog=new T.FogExp2('#d4c3ae',.014);
   const camera=new T.PerspectiveCamera(34,1,.045,42),ray=new T.Raycaster();
-  const pmrem=new T.PMREMGenerator(renderer),studio=new RoomEnvironment();
-  const env=pmrem.fromScene(studio,.025);scene.environment=env.texture;scene.environmentIntensity=.39;studio.dispose();
-  let panorama=null,panoEnvironment=null;
-  await furnish(scene,!options.environmentUrl,options);
-  if(options.environmentUrl){
-    try{
-      const tex=options.environmentType==='hdr'||/\.hdr($|\?)/i.test(options.environmentUrl)?new HDRLoader():new T.TextureLoader();
-      panorama=await tex.loadAsync(options.environmentUrl);
-      if(!(tex instanceof HDRLoader))panorama.colorSpace=T.SRGBColorSpace;
-      panorama.mapping=T.EquirectangularReflectionMapping;
-      scene.background=panorama;scene.backgroundBlurriness=options.backgroundBlurriness??.041;
-      scene.backgroundIntensity=options.backgroundIntensity??.35;
-      scene.backgroundRotation.y=options.backgroundRotation??1.432;
-      scene.environmentRotation.y=scene.backgroundRotation.y;
-      panoEnvironment=pmrem.fromEquirectangular(panorama);scene.environment=panoEnvironment.texture;
-      scene.environmentIntensity=options.environmentIntensity??.41;
-    }catch(err){console.warn('Room panorama unavailable',err)}
+  let panorama=null,env=null;
+  async function lightRoom(){
+    if(options.environmentUrl){
+      try{
+        const tex=options.environmentType==='hdr'||/\.hdr($|\?)/i.test(options.environmentUrl)?new HDRLoader():new T.TextureLoader();
+        panorama=await tex.loadAsync(options.environmentUrl);
+        if(!(tex instanceof HDRLoader))panorama.colorSpace=T.SRGBColorSpace;
+        panorama.mapping=T.EquirectangularReflectionMapping;
+        scene.background=panorama;scene.backgroundBlurriness=options.backgroundBlurriness??.041;
+        scene.backgroundIntensity=options.backgroundIntensity??.35;
+        scene.backgroundRotation.y=options.backgroundRotation??1.432;
+        scene.environmentRotation.y=scene.backgroundRotation.y;
+        // Three caches a single filtered panorama for lighting and background.
+        scene.environment=panorama;
+        scene.environmentIntensity=options.environmentIntensity??.41;
+        return;
+      }catch(err){console.warn('Room panorama unavailable',err)}
+    }
+    const pmrem=new T.PMREMGenerator(renderer),studio=new RoomEnvironment();
+    env=pmrem.fromScene(studio,.025);scene.environment=env.texture;scene.environmentIntensity=.39;
+    studio.dispose();pmrem.dispose();
   }
-  pmrem.dispose();
   const fill=new T.HemisphereLight(0xfff9f2,0xbfc1c6,.71);scene.add(fill);
   const sun=new T.DirectionalLight(0xfff7ef,1.51);sun.position.set(-3.3,4.7,3.6);
   sun.target.position.set(0,.35,0);sun.castShadow=true;scene.add(sun,sun.target);
-  sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-2.4,right:2.4,top:2.4,bottom:-2.4,near:.55,far:11});
-  sun.shadow.bias=-.00024;sun.shadow.normalBias=.0015;sun.shadow.radius=5;sun.shadow.blurSamples=7;
+  sun.shadow.mapSize.setScalar(mobile?512:1024);Object.assign(sun.shadow.camera,{left:-2.4,right:2.4,top:2.4,bottom:-2.4,near:.55,far:11});
+  sun.shadow.bias=-.00024;sun.shadow.normalBias=.0015;sun.shadow.radius=mobile?2.5:5;sun.shadow.blurSamples=mobile?5:7;
   const rim=new T.DirectionalLight(0xfff3e5,.68);rim.position.set(2.0,2.8,-3.0);scene.add(rim);
   async function loadPair(){
     const loader=new GLTFLoader(),bytes=[0,0];
+    if(mobile)loader.register(mobileTextures);
     return Promise.all([modelUrl,options.handUrl].map((url,i)=>loader.loadAsync(url,event=>{
       bytes[i]=event.loaded;
       options.onModelProgress?.({loaded:bytes[0]+bytes[1]});
     })));
   }
-  const [gltf,handModel]=__DEMO_CAT__?[createDemoCat(),null]:await loadPair();
+  const [[gltf,handModel]]=await Promise.all([
+    __DEMO_CAT__?[createDemoCat(),null]:loadPair(),furnish(scene,!options.environmentUrl,options),lightRoom()
+  ]);
   const model=gltf.scene,unit=new T.Group();scene.add(unit);unit.add(model);
   model.traverse(o=>{if(o.userData?.rigProfile)rigProfile={...o.userData.rigProfile,...rigProfile}});
   model.traverse(o=>{
     if(o.isMesh&&o.material.map){
-      o.material.map.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+      o.material.map.anisotropy=Math.min(mobile?2:8,renderer.capabilities.getMaxAnisotropy());
       o.material.map.needsUpdate=true;
     }
   });
@@ -75,7 +110,7 @@ export async function mountCatScene(canvas,options={}){
   const supportY=rigProfile.supportY??bounds.min.y;
   unit.scale.setScalar(scale);unit.position.set(-center.x*scale,-supportY*scale-.0055,-center.z*scale);
   scene.updateMatrixWorld(true);
-  const rig=createRig(model,gltf.animations,rigProfile,onReaction),height=(bounds.max.y-supportY)*scale,spanX=size.x*scale,spanZ=size.z*scale;
+  const rig=createRig(model,gltf.animations,rigProfile,onReaction,mobile),height=(bounds.max.y-supportY)*scale,spanX=size.x*scale,spanZ=size.z*scale;
   const overviewTarget=rigProfile.cameraTarget?new T.Vector3(...rigProfile.cameraTarget):rigProfile.defaultFocus?
     model.localToWorld(new T.Vector3(...rigProfile.defaultFocus)):new T.Vector3(0,height*(rigProfile.targetHeight??.49),spanZ*.065);
   const target=overviewTarget.clone(),desiredTarget=target.clone();
@@ -107,10 +142,10 @@ export async function mountCatScene(canvas,options={}){
   const headWidth=Math.max(.32,(headSpan?.x||size.x*.40)*scale);
   const handZone=createHandZone(canvas,camera,model,rigProfile,(x,y)=>hit(x,y,true),headSpace);
   scene.add(camera);
-  const hand=__DEMO_CAT__?null:createReach(handModel,rig,camera,scale);
+  const hand=__DEMO_CAT__?null:createReach(handModel,rig,camera,scale,mobile);
   const clearHand=()=>{rig.offerHand(null);hand?.set(null)};
   let framing='body';
-  const shadows=cushionShadow(scene,renderer,rig);
+  const shadows=cushionShadow(scene,renderer,rig,mobile);
   const views={...directions,...rigProfile.views};
   views.face=rigProfile.views?.face||[Math.atan2(frontDirection.x,frontDirection.z),.125];
   if(rigProfile.cameraDirection&&!rigProfile.views?.front){
@@ -144,9 +179,10 @@ export async function mountCatScene(canvas,options={}){
   }
   function resize(){
     const rect=canvas.getBoundingClientRect(),nextW=Math.max(2,Math.round(rect.width)),nextH=Math.max(2,Math.round(rect.height));
-    const nextDpr=Math.min(Math.max(1.6,window.devicePixelRatio||1),2,Math.sqrt(3860000/(nextW*nextH)));
+    const native=window.devicePixelRatio||1;
+    const nextDpr=budget?budget.pixelRatio(nextW,nextH,native):Math.min(Math.max(1.6,native),2,Math.sqrt(3860000/(nextW*nextH)));
     if(nextW===width&&nextH===viewH&&nextDpr===dpr)return;
-    width=nextW;viewH=nextH;dpr=nextDpr;renderer.setPixelRatio(dpr);renderer.setSize(width,viewH,false);
+    width=nextW;viewH=nextH;dpr=nextDpr;renderer.setDrawingBufferSize(width,viewH,dpr);
     camera.aspect=width/viewH;camera.updateProjectionMatrix();screenEpoch++;hitCache=null;
   }
   function cameraStep(dt,immediate=false){
@@ -242,14 +278,20 @@ export async function mountCatScene(canvas,options={}){
   function tick(stamp){
     if(disposed)return;
     frame=requestAnimationFrame(tick);
-    if(document.hidden){lastTimestamp=0;return}
+    if(document.hidden||(mobile&&options.isPaused?.())){lastTimestamp=0;return}
     const interval=stamp-lastTimestamp;
     if(lastTimestamp&&interval<15)return;
     // Keep the cheek response in time with the pointer down to 10 fps.
     // Still cap long pauses so that a suspended tab cannot skip a pose.
     const dt=lastTimestamp?Math.min(.1,interval/1000):1/30;
+    if(lastTimestamp&&budget?.sample(interval))resize();
     lastTimestamp=stamp;
-    rig.update(dt);shadows.update();cameraStep(dt);hand?.update(dt);renderer.render(scene,camera);info.frames++;
+    rig.update(dt);cameraStep(dt);
+    const updatedSurface=hand?.update(dt);
+    const refresh=budget?.shadow(stamp,updatedSurface);
+    if(!mobile||refresh==='seat')shadows.update();
+    if(refresh==='sun')renderer.shadowMap.needsUpdate=true;
+    renderer.render(scene,camera);info.frames++;
   }
   resize();if(camera.aspect<.9&&!rigProfile.views?.front){desiredYaw=yaw=.39}
   cameraStep(0,true);rig.update(0);shadows.update();
@@ -266,7 +308,7 @@ export async function mountCatScene(canvas,options={}){
     scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const m of [].concat(o.material))materials.add(m)});
     for(const m of materials)for(const val of Object.values(m))if(val?.isTexture)textures.add(val);
     for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures)t.dispose();
-    env.dispose();panoEnvironment?.dispose();panorama?.dispose();renderer.dispose();
+    env?.dispose();panorama?.dispose();sun.shadow.dispose();renderer.dispose();
   }
   const api={hit,pet:rig.pet,release:rig.release,call:rig.call,setPose:rig.setPose,setView,orbit,zoom,resize,projectPart,dispose,info,
     setHand:hand?.set,chinPoint,

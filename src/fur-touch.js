@@ -3,20 +3,21 @@ import {Vector2,Vector3,Vector4,Matrix4,InstancedBufferAttribute,InstancedBuffer
 // One groom guide in the GLB contains a root, mid point and tapered end.
 // Group close, slightly divergent fibres in one instanced draw. Skin weights
 // and the shaft direction stay attached to the same patch through a pose.
-function fibres(base){
+function fibres(base,mobile){
   const source=base.attributes;
   const g=new InstancedBufferGeometry(),guides=source.position.count/4;
   const strand=[],indices=[],a=new Vector3(),b=new Vector3();
   const roots=new Float32Array(guides*3),mids=new Float32Array(guides*3),tips=new Float32Array(guides*3);
-  const count=7;
-  for(let i=0;i<count;i++){
+  // A phone resolves the outline of a tuft better than its individual
+  // bends. Keep every animated root, with two long blades and one downy tip.
+  for(let i=0;i<(mobile?0:7);i++){
     strand.push(i,0,-1,i,0,1,i,.48,-1,i,.48,1,i,1,0);
     const n=i*5;
     indices.push(n,n+2,n+1,n+2,n+3,n+1,n+2,n+4,n+3);
   }
   // Down sits closer to the skin. A single tapered triangle per shaft
   // keeps the undercoat dense without a second copy of the skinned model.
-  for(let i=count;i<count+4;i++){
+  for(const i of mobile?[0,1,7]:[7,8,9,10]){
     const n=strand.length/3;
     strand.push(i,0,-1,i,0,1,i,1,0);
     indices.push(n,n+2,n+1);
@@ -161,11 +162,11 @@ vColor.a=.59+.248*strandRand.y;
 
 // Balance the photographed coat with the actual room light. Back-facing parts
 // of a curved fibre use the surface normal, including on a silhouette.
-export function fitFurTouch(model){
+export function fitFurTouch(model,mobile){
   const fur=model.getObjectByName('Mikan_Groom');
   if(!fur)return null;
   const base=fur.geometry;
-  fur.geometry=fibres(base);
+  fur.geometry=fibres(base,mobile);
   base.dispose();
   const contact={value:new Vector4()},direction={value:new Vector3()};
   const oldTouch={value:new Vector4()},trailingTouch={value:new Vector4()};
@@ -234,7 +235,7 @@ export function fitFurTouch(model){
         chinLow:chin.uniform,mittenLeft:left.uniform,mittenRight:right.uniform});
       shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+contactShader+(isFur?clusterShader:''));
       if(isFur){
-        shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',liftHair)
+        shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',liftHair+(mobile?'width*=2.1;':''))
           .replace('#include <skinning_vertex>','#include <skinning_vertex>\ntransformed+=width*strand.z*(1.-.77*t)*broad;');
         shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
           ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0','1.0'));

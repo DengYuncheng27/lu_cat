@@ -2,8 +2,9 @@ import * as T from 'three';
 
 // Render the underside of the deformed skin from cushion height. A tighter
 // penumbra at the toes and a wider falloff under the body share one depth pass.
-export function cushionShadow(scene,renderer,rig){
-  const size=512,span=3.08,layer=4;
+export function cushionShadow(scene,renderer,rig,mobile=false){
+  const size=mobile?256:512,span=3.08,layer=4;
+  const taps=mobile?3:7,step=512/size;
   const target=depth=>new T.WebGLRenderTarget(size,size,{depthBuffer:depth,format:T.RGBAFormat,type:T.UnsignedByteType});
   const heights=target(true),blurX=target(false),blurY=target(false);
   const below=new T.OrthographicCamera(-span/2,span/2,span/2,-span/2,.002,.52);
@@ -43,9 +44,9 @@ export function cushionShadow(scene,renderer,rig){
       uniform vec2 axis;
       void main(){
         vec2 v=vec2(0.);
-        for(int i=-7;i<=7;i++){
+        for(int i=-${taps};i<=${taps};i++){
           float t=float(i);
-          float w=exp(-t*t*.096)*.175;
+          float w=exp(-t*t*.096*${step*step}.0)*.175*${step}.0;
           v.x+=texture2D(field,coord+axis*(1.06*t)).r*w;
           v.y+=texture2D(field,coord+axis*(3.67*t)).g*w;
         }

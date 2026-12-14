@@ -286,7 +286,7 @@ async function loadCat(){
   for(const control of controls)control.inert=true;
   $('loading').hidden=false;$('retry').hidden=true;
   try{
-    scene=await mountCatScene(canvas,{modelUrl:assets.cat,handUrl:assets.touch,rigProfile:modelProfile,
+    scene=await mountCatScene(canvas,{modelUrl:assets.cat,handUrl:assets.touch,rigProfile:modelProfile,isPaused:modalOpen,
       environmentUrl:assets.room,environmentType:'hdr',fabricUrl:assets.fabric,fabricNormalUrl:assets.fabricNormal,
       onModelProgress({loaded,total}){
         const bytes=Number(loading.dataset.bytes)||total;

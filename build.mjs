@@ -41,7 +41,9 @@ const [template,css,code]=await Promise.all([readFile(join(src,'index.html'),'ut
 const html=demo?template.replaceAll('午后','芝麻').replaceAll('橘猫','奶牛猫'):template;
 let page=html.replace('./app.js',version('./app.js',code)).replace('./style.css',version('./style.css',css));
 if(!demo){
-  const preloads=[urls.cat,urls.touch].map(url=>`  <link rel="preload" as="fetch" href="${url}" crossorigin>`).join('\n');
+  // WebKit can download both GLBs again for GLTFLoader's fetch. Touch
+  // devices start those requests directly when the scene module runs.
+  const preloads=[urls.cat,urls.touch].map(url=>`  <link rel="preload" as="fetch" media="(pointer: fine)" href="${url}" crossorigin>`).join('\n');
   page=page.replace('</head>',preloads+'\n</head>')
     .replace('id="loading"',`id="loading" data-bytes="${media.cat.length+media.touch.length}"`);
 }

@@ -1,8 +1,39 @@
+import {Vector3} from 'three';
+
+// World-space proxies are already deformed. Two perpendicular planes through
+// the ray let us skip triangles entirely on one side of either plane.
+export function contactRay(mesh){
+  const {boundingBox:box,attributes,index}=mesh.geometry;
+  const world=attributes.position.array;
+  const sides=new Uint8Array(world.length/3),ids=index.array;
+  const u=new Vector3(),v=new Vector3(),a=new Vector3(),b=new Vector3(),c=new Vector3(),point=new Vector3();
+  return ({ray,near,far},hits)=>{
+    if(!ray.intersectsBox(box))return;
+    const d=ray.direction;
+    if(Math.abs(d.x)>Math.abs(d.z))u.set(-d.y,d.x,0);
+    else u.set(0,-d.z,d.y);
+    v.crossVectors(d,u);
+    const x0=u.dot(ray.origin),y0=v.dot(ray.origin);
+    for(let i=0,k=0;i<sides.length;i++,k+=3){
+      const x=world[k],y=world[k+1],z=world[k+2];
+      const h=u.x*x+u.y*y+u.z*z-x0,t=v.x*x+v.y*y+v.z*z-y0;
+      sides[i]=(h<-1e-9?1:h>1e-9?2:0)|(t<-1e-9?4:t>1e-9?8:0);
+    }
+    for(let i=0;i<ids.length;i+=3){
+      const ia=ids[i],ib=ids[i+1],ic=ids[i+2];
+      if(sides[ia]&sides[ib]&sides[ic])continue;
+      if(!ray.intersectTriangle(a.fromArray(world,ia*3),b.fromArray(world,ib*3),c.fromArray(world,ic*3),false,point))continue;
+      const distance=point.distanceTo(ray.origin);
+      if(distance>=near&&distance<=far)hits.push({distance,point:point.clone(),object:mesh,face:{a:ia,b:ib,c:ic}});
+    }
+  };
+}
+
 // A small depth field for the palm and individual finger pads. Rasterise
 // the animated picking meshes once, only while a hand is on screen. The
 // coordinates are slopes of camera rays (x/-z, y/-z), independent of DPR.
-export function contactSurface(rig,camera){
-  const h=224,edge=8;
+export function contactSurface(rig,camera,h=224){
+  const edge=8;
   const meshes=rig.pickers.map(({geometry:g})=>({
     xyz:g.attributes.position.array,ids:g.index.array,
     view:new Float32Array(g.attributes.position.array.length)
@@ -28,13 +59,15 @@ export function contactSurface(rig,camera){
       }
       for(let i=0;i<ids.length;i+=3){
         const a=3*ids[i],b=3*ids[i+1],c=3*ids[i+2];
-        const x=v[a],y=v[a+1],z=v[a+2],xb=v[b],yb=v[b+1],xc=v[c],yc=v[c+1];
+        const x=v[a],xb=v[b],xc=v[c];
         const x0=Math.max(0,Math.ceil(Math.min(x,xb,xc))),x1=Math.min(w-1,Math.max(x,xb,xc));
+        if(x0>x1)continue;
+        const y=v[a+1],yb=v[b+1],yc=v[c+1];
         const y0=Math.max(0,Math.ceil(Math.min(y,yb,yc))),y1=Math.min(h+edge*2-1,Math.max(y,yb,yc));
-        if(x0>x1||y0>y1)continue;
+        if(y0>y1)continue;
         const ux=xb-x,uy=yb-y,vx=xc-x,vy=yc-y,det=ux*vy-uy*vx;
         if(Math.abs(det)<.0001)continue;
-        const du=vy/det,dv=-uy/det,dz1=v[b+2]-z,dz2=v[c+2]-z;
+        const z=v[a+2],du=vy/det,dv=-uy/det,dz1=v[b+2]-z,dz2=v[c+2]-z;
         for(let j=y0;j<=y1;j++){
           let u=((x0-x)*vy-(j-y)*vx)/det,t=((j-y)*ux-(x0-x)*uy)/det;
           for(let k=x0;k<=x1;k++,u+=du,t+=dv){
