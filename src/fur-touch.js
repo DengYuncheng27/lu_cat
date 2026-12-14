@@ -1,0 +1,250 @@
+import {Vector3,Vector4,InstancedBufferAttribute,InstancedBufferGeometry,Float32BufferAttribute,MathUtils,DoubleSide,ShaderChunk} from 'three';
+
+// One groom guide in the GLB contains a root, mid point and tapered end.
+// Group close, slightly divergent fibres in one instanced draw. Skin weights
+// and the shaft direction stay attached to the same patch through a pose.
+function fibres(base){
+  const source=base.attributes;
+  const g=new InstancedBufferGeometry(),guides=source.position.count/4;
+  const strand=[],indices=[],a=new Vector3(),b=new Vector3();
+  const roots=new Float32Array(guides*3),mids=new Float32Array(guides*3),tips=new Float32Array(guides*3);
+  const count=7;
+  for(let i=0;i<count;i++){
+    strand.push(i,0,-1,i,0,1,i,.48,-1,i,.48,1,i,1,0);
+    const n=i*5;
+    indices.push(n,n+2,n+1,n+2,n+3,n+1,n+2,n+4,n+3);
+  }
+  // Down sits closer to the skin. A single tapered triangle per shaft
+  // keeps the undercoat dense without a second copy of the skinned model.
+  for(let i=count;i<count+4;i++){
+    const n=strand.length/3;
+    strand.push(i,0,-1,i,0,1,i,1,0);
+    indices.push(n,n+2,n+1);
+  }
+  const center=(idx,dst,offset)=>{
+    a.fromBufferAttribute(source.position,idx);
+    b.fromBufferAttribute(source.position,idx+1);
+    a.lerp(b,.5).toArray(dst,offset);
+  };
+  for(let i=0;i<guides;i++){
+    a.fromBufferAttribute(source.position,i*4).toArray(roots,i*3);
+    center(i*4+1,mids,i*3);
+    a.fromBufferAttribute(source.position,i*4+3).toArray(tips,i*3);
+  }
+  g.setIndex(indices);
+  g.setAttribute('strand',new Float32BufferAttribute(strand,3));
+  g.setAttribute('position',new InstancedBufferAttribute(roots,3));
+  g.setAttribute('midpoint',new InstancedBufferAttribute(mids,3));
+  g.setAttribute('endpoint',new InstancedBufferAttribute(tips,3));
+  for(const key of ['normal','color','skinIndex','skinWeight']){
+    const attr=source[key],size=attr.itemSize;
+    const arr=new attr.array.constructor(size*guides);
+    for(let i=0;i<guides;i++){
+      const start=(i*4+(key==='color'?3:0))*size;
+      for(let j=0;j<size;j++)arr[i*size+j]=attr.array[start+j];
+    }
+    g.setAttribute(key,new InstancedBufferAttribute(arr,size,attr.normalized));
+  }
+  g.instanceCount=guides;
+  g.boundingBox=base.boundingBox?.clone()??null;
+  g.boundingSphere=base.boundingSphere?.clone()??null;
+  return g;
+}
+
+const contactShader=`
+varying float rootHeight;
+varying vec2 coatLight;
+uniform vec4 coatContact,oldTouch,trailingTouch;
+uniform vec3 coatDirection,oldSweep,trailingSweep;
+uniform vec3 chinLow,mittenLeft,mittenRight;
+float pressure(vec3 p,vec4 tip){
+  vec3 r=p-tip.xyz;
+  return tip.w*(1.-smoothstep(.000004,.000652,dot(r,r)));
+}
+vec3 brush(vec3 point,vec3 n,float freeEnd){
+  float pad=pressure(point,coatContact);
+  float linger=pressure(point,oldTouch)*(1.-pad);
+  float release=pressure(point,trailingTouch)*(1.-pad)*(1.-linger);
+  vec3 comb=coatDirection*pad+oldSweep*linger+trailingSweep*release;
+  vec3 sweep=comb-dot(comb,n)*n;
+  // Only the flexible tips keep their direction as the fingers move on.
+  float flex=freeEnd*(.52+.48*freeEnd);
+  return point+.0051*sweep*flex-n*(.00172*pad+flex*(.00235*pad+.0013*(linger+release)));
+}
+float softShade(vec3 p,vec3 scale){
+  vec3 d=p/scale;
+  return max(0.,1.-dot(d,d));
+}
+void coatLighting(vec3 point){
+  vec3 d=point-chinLow;
+  // Near field occlusion travels with the jaw and both forefeet. It also
+  // darkens the tips of the ruff under the jaw when she is sitting up.
+  float shade=.40*softShade(d+vec3(0.,.004,0.),vec3(.047,.026,.039));
+  shade+=.20*softShade(d+vec3(0.,.026,.023),vec3(.072,.046,.066));
+  vec3 above=point-vec3(0.,.024,0.);
+  float pad=max(softShade(above-mittenLeft,vec3(.042,.024,.035)),
+                softShade(above-mittenRight,vec3(.042,.024,.035)));
+  float nearPaw=pad*(1.-smoothstep(.007,.042,abs(d.y)));
+  float hand=.19*pressure(point,coatContact);
+  coatLight=vec2(min(.64,shade+.14*nearPaw+hand),pressure(point,oldTouch)+.63*pressure(point,trailingTouch));
+}`;
+const clusterShader=`
+attribute vec3 strand;
+attribute vec3 midpoint;
+attribute vec3 endpoint;
+vec3 seeds(vec2 p) {
+  vec3 p3=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973));
+  p3+=dot(p3,p3.yxz+33.33);
+  return fract((p3.xxy+p3.yzz)*p3.zyx);
+}`;
+const liftHair=`
+float t=strand.y;
+float down=step(6.5,strand.x);
+vec3 strandRand=seeds(vec2(float(gl_InstanceID),strand.x+.345));
+vec3 shaft=endpoint-position;
+vec3 up=normalize(normal);
+vec3 across=normalize(cross(up,shaft));
+vec3 tangent=cross(across,up);
+float lengthMM=length(shaft);
+float radius=clamp(.29*lengthMM,.00075,.0032)*(1.+.39*down);
+vec3 anchor=position+(strandRand.x-.5)*radius*across+(strandRand.y-.5)*radius*tangent;
+vec3 arc=4.*t*(1.-t)*(midpoint-position-.5*shaft);
+vec3 guide=shaft*(.79+.29*strandRand.z);
+guide+=across*(strandRand.y-.5)*lengthMM*(.31+.11*down);
+guide-=up*lengthMM*(.017+.055*strandRand.x);
+guide=mix(guide,guide*.49+up*(.09+.10*strandRand.x)*lengthMM,down);
+float width=clamp(.000046+lengthMM*.004,.000059,.00011)*(1.+.67*down);
+// Keep a thin cross-section on the outline while preserving the bend of
+// each strand. The ribbons are skinned in the same draw as their roots.
+vec3 sight=normalize(vec3(modelViewMatrix[0].z,modelViewMatrix[1].z,modelViewMatrix[2].z));
+vec3 broad=normalize(cross(sight,mat3(skinMatrix)*guide)+.000001*across);
+vec3 transformed=anchor+arc+t*guide;
+vColor.rgb*=mix(.77,1.155,strandRand.x)*(.82+.28*t)*(1.-.055*down);
+vColor.a=.59+.248*strandRand.y;
+`;
+
+// Balance the photographed coat with the actual room light. Back-facing parts
+// of a curved fibre use the surface normal, including on a silhouette.
+export function fitFurTouch(model){
+  const fur=model.getObjectByName('Mikan_Groom');
+  if(!fur)return null;
+  const base=fur.geometry;
+  fur.geometry=fibres(base);
+  base.dispose();
+  const contact={value:new Vector4()},direction={value:new Vector3()};
+  const oldTouch={value:new Vector4()},trailingTouch={value:new Vector4()};
+  const oldSweep={value:new Vector3()},trailingSweep={value:new Vector3()};
+  function anchor(name,x,y,z){
+    const bone=model.getObjectByName(name);
+    const local=bone.worldToLocal(fur.localToWorld(new Vector3(x,y,z)));
+    const uniform={value:new Vector3()};
+    function follow(){fur.worldToLocal(bone.localToWorld(uniform.value.copy(local)))}
+    return {uniform,follow};
+  }
+  const chin=anchor('jaw',0,.104,.055);
+  const left=anchor('pawL',.003,.015,.075),right=anchor('pawR',-.078,.014,.015);
+  const updates=new Set();
+  model.traverse(obj=>{
+    if(!obj.isMesh||!obj.isSkinnedMesh||obj.userData.proxy)return;
+    const m=obj.material,isFur=obj===fur;
+    if(m.name==='Silk'){
+      m.transparent=true;m.opacity=.71;m.depthWrite=false;m.roughness=.92;
+      m.toneMapped=false;
+      m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>','outgoingLight=vec3(.95,.857,.688);\n#include <opaque_fragment>')};
+    }
+    if(updates.has(m)||['Iris','Onyx','Glaze','Silk'].includes(m.name))return;
+    updates.add(m);
+    const facial=m.name==='Peach'||m.name==='Portrait';
+    const muzzle=obj.name==='Mikan_Face';
+    const flexible=isFur||!facial||muzzle;
+    // The skin must stay opaque even at grazing angles. At the nape the
+    // resting pose folds it almost parallel to the line of sight.
+    if(isFur){
+      m.color.setRGB(.90,.87,.85);
+      m.side=DoubleSide;
+      // The shader modulates MSAA coverage for each shaft and view angle.
+      m.alphaToCoverage=true;
+      obj.receiveShadow=false;obj.castShadow=false;
+    }
+    m.roughness=.91;
+    m.toneMapped=false;
+    m.envMapIntensity=.62;
+    m.onBeforeCompile=shader=>{
+      shader.uniforms.coatContact=contact;
+      shader.uniforms.coatDirection=direction;
+      Object.assign(shader.uniforms,{oldTouch,trailingTouch,oldSweep,trailingSweep,
+        chinLow:chin.uniform,mittenLeft:left.uniform,mittenRight:right.uniform});
+      shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+contactShader+(isFur?clusterShader:''));
+      if(isFur){
+        shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',liftHair)
+          .replace('#include <skinning_vertex>','#include <skinning_vertex>\ntransformed+=width*strand.z*(1.-.77*t)*broad;');
+        shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
+          ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0','1.0'));
+      }
+      if(facial){
+        // The nose leather and the turned-in lid edge share a moisture mask
+        // from the sculpt, kept separate from the colour and ambient term.
+        shader.vertexShader='attribute float _moisture;\nvarying float moisture;\n'+shader.vertexShader
+          .replace('#include <begin_vertex>','#include <begin_vertex>\nmoisture=_moisture;');
+        shader.fragmentShader='varying float moisture;\n'+shader.fragmentShader
+          .replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\nroughnessFactor=mix(roughnessFactor,.326,moisture);');
+      }
+      if(flexible){
+        const where=muzzle?'smoothstep(.035,.054,abs(position.x))*smoothstep(.022,.047,length(position.xy-vec2(0.,.167)))':'1.';
+        shader.vertexShader=shader.vertexShader.replace('#include <skinning_vertex>',
+          '#include <skinning_vertex>\ntransformed=mix(transformed,brush(transformed,normalize(objectNormal),'+(isFur?'t':'0.')+'),'+where+');');
+      }
+      shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','coatLighting(transformed);\nrootHeight=(modelMatrix*vec4(transformed,1.)).y;\n#include <project_vertex>');
+      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying float rootHeight;\nvarying vec2 coatLight;');
+      shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
+        vec3 bounced=outgoingLight*vec3(.99,1.0,1.01);
+        float ambient=${isFur?'.75':facial?'.78':'.63'};
+        outgoingLight=mix(bounced,diffuseColor.rgb,ambient);
+        ${facial?'outgoingLight+=moisture*(.72*reflectedLight.directSpecular+.85*reflectedLight.indirectSpecular);':''}
+        outgoingLight*=mix(vec3(.25,.208,.165),vec3(1.),smoothstep(-.027,.105,rootHeight));
+        outgoingLight*=1.-vec3(.88,.95,1.)*coatLight.x;
+        ${isFur?`
+          float tilt=abs(dot(normal,normalize(vViewPosition)));
+          float velvet=pow(1.-tilt,2.);
+          outgoingLight=outgoingLight*(1.+.085*coatLight.y)+vec3(.047,.031,.019)*velvet;
+          // A fixed alpha would always mask the same samples at the
+          // silhouette and expose a geometric line through the fluffed coat.
+          diffuseColor.a=mix(1.,vColor.a,smoothstep(.22,.67,tilt));`:''}
+        #include <opaque_fragment>`);
+    };
+    m.customProgramCacheKey=()=>'mikan-coat-'+[isFur,flexible,facial,muzzle].join('-');
+    m.needsUpdate=true;
+  });
+  const current=new Vector3(),previous=new Vector3(),motion=new Vector3();
+  const marker=new Vector3();
+  let strength=0;
+  function touch(hit,s,lean=0){
+    const nuzzle=s?.gesture==='hover';
+    if(!hit?.point||(nuzzle&&lean<.12)){strength=0;return}
+    fur.worldToLocal(current.fromArray(hit.point));
+    motion.subVectors(current,previous);
+    const travel=motion.length();
+    if(!strength||travel>=.033){
+      marker.copy(current);direction.value.set(0,0,0);
+    }else if(travel>.0001){
+      if(current.distanceToSquared(marker)>.000136){
+        trailingTouch.value.copy(oldTouch.value);
+        trailingSweep.value.copy(oldSweep.value);
+        oldTouch.value.set(marker.x,marker.y,marker.z,contact.value.w*.89);
+        oldSweep.value.copy(direction.value);
+        marker.copy(current);
+      }
+      direction.value.lerp(motion.multiplyScalar(1/travel),.41);
+    }
+    previous.copy(current);
+    contact.value.set(current.x,current.y,current.z,travel>.037?0:contact.value.w);
+    strength=nuzzle?.65*lean:MathUtils.clamp(.46+(s?.pressure||0)*.61,0,1);
+  }
+  return {touch,release(){strength=0},update(dt){
+    chin.follow();left.follow();right.follow();
+    contact.value.w=MathUtils.damp(contact.value.w,strength,strength?17:6,dt);
+    oldTouch.value.w*=Math.exp(-4.55*dt);
+    trailingTouch.value.w*=Math.exp(-4.1*dt);
+    if(strength<.02)direction.value.multiplyScalar(Math.exp(-2.9*dt));
+  }};
+}

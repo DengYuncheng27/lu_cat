@@ -1,0 +1,69 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#352d22">
+  <meta name="description" content="在家里的沙发旁，和一只橘猫待一会儿。摸摸耳朵和爪子，也可以绕到它身后。">
+  <title>在家撸猫 · 午后橘猫</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%235d4b36'/%3E%3Cpath d='m8 23 2-14 9 6 11-6 2 14c1 13-25 13-24 0Z' fill='none' stroke='%23fff4d8' stroke-width='2.3'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+  <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <symbol id="catmark" viewBox="0 0 36 36"><path d="M6.2 18.6 7.5 6.3c.1-.7.6-.9 1.2-.5l7.1 5a15 15 0 0 1 5-.1l7-5.1c.6-.4 1.2-.1 1.3.6l1 12.4c1.7 7.7-4.5 12.7-12 12.7S4.4 26.5 6.2 18.6Z"/><path d="M10.9 18.8c.8 1.4 2.6 1.6 3.5.2m7.2-.1c.9 1.4 2.8 1.2 3.6-.2m-8.1 4.2.9 1 1-1m-12.3-.6-4.5-.6m4.7 3.4-4.1 1m26.5-4 4.4-1m-4.5 4 4.3.6"/></symbol>
+    <symbol id="speaker" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="M16 8a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14"/></symbol>
+    <symbol id="quiet" viewBox="0 0 24 24"><path d="M3 9h4l5-4v14l-5-4H3z"/><path d="m17 9 5 6m0-6-5 6"/></symbol>
+    <symbol id="callmark" viewBox="0 0 24 24"><path d="M5.2 16.8 3.5 20l4.8-1.8h3.1a6.5 6.5 0 0 0 0-13H9.9a6.6 6.6 0 0 0-4.7 11.6Z"/><path d="M7 11.3h.2m2.7 0h.2m2.7 0h.2M18.7 5a9.2 9.2 0 0 1 2.1 4"/></symbol>
+    <symbol id="crescent" viewBox="0 0 24 24"><path d="M20.7 15.3A9.1 9.1 0 0 1 8.6 3.1 9.2 9.2 0 1 0 20.7 15.3Z"/><path d="M16.6 3v5m-2.5-2.5h5"/></symbol>
+    <symbol id="expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+    <symbol id="shrink" viewBox="0 0 24 24"><path d="M4 9h5V4m6 0v5h5M9 20v-5H4m16 0h-5v5"/></symbol>
+    <symbol id="helpmark" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.4 9.2c.5-3.2 6.3-3.4 5.9-.1-.2 1.8-3 2-3.1 4.5m-.1 3h.1"/></symbol>
+    <symbol id="closemark" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="orbitmark" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-28 12 12)"/><path d="M12 8v8m-3-6 3-2 3 2"/></symbol>
+    <symbol id="handmark" viewBox="0 0 24 24"><path d="M8.5 12.2V6.4c0-1.7 2.6-1.7 2.6 0v4.2-6c0-1.7 2.7-1.7 2.7 0v6-4.7c0-1.8 2.7-1.8 2.7 0v5.8-3.3c0-1.8 2.8-1.8 2.8 0v6.5c0 3.8-2.6 6-6.3 6-2.6 0-4.4-1.3-5.6-3.1L4 13.2c-1.1-1.5.9-3.1 2.2-1.9l2.3 2.1z"/></symbol>
+  </svg>
+  <main id="room">
+    <div id="surface" tabindex="0" role="region" aria-label="抚摸猫咪。切换到环看可拖动视角，方向键也能转动。">
+      <canvas id="fur" aria-label="一只可以从各个方向观察和抚摸的三维家猫。"></canvas>
+      <img id="hand" alt="" draggable="false">
+    </div>
+    <div class="shade top" aria-hidden="true"></div><div class="shade bottom" aria-hidden="true"></div>
+    <header class="chrome">
+      <h1><svg class="brandmark" aria-hidden="true"><use href="#catmark"/></svg><span>在家撸猫</span></h1>
+      <div class="utilities">
+        <button id="call" class="glass call" aria-label="轻唤猫咪" title="轻唤猫咪"><svg><use href="#callmark"/></svg><span>轻唤</span></button>
+        <button id="nap" class="glass sound" aria-pressed="false" title="打盹（Z）"><svg><use href="#crescent"/></svg><span>打盹</span></button>
+        <button id="sound" class="glass sound" aria-pressed="false" aria-label="开启呼噜声" title="开启呼噜声"><svg><use href="#quiet"/></svg><span>呼噜声</span></button>
+        <button id="fullscreen" class="glass circle" aria-label="全屏" title="全屏"><svg><use href="#expand"/></svg></button>
+        <button id="help" class="glass circle" aria-label="抚摸说明" title="抚摸说明"><svg><use href="#helpmark"/></svg></button>
+      </div>
+    </header>
+    <footer class="chrome">
+      <div class="mode-switch" role="group" aria-label="操作方式">
+        <button data-mode="pet" aria-pressed="true"><svg><use href="#handmark"/></svg>抚摸</button>
+        <button data-mode="orbit" aria-pressed="false"><svg><use href="#orbitmark"/></svg>环看</button>
+      </div>
+      <div class="view-switch" role="group" aria-label="相机视角">
+        <button data-view="front" aria-pressed="true">全身</button><button data-view="side" aria-pressed="false">侧面</button><button data-view="rear" aria-pressed="false">背面</button><button data-view="overhead" aria-pressed="false">俯视</button><button data-view="face" aria-pressed="false">看脸</button>
+      </div>
+    </footer>
+    <div id="tip"><span id="tip-text">把手停在脸颊旁，等她来蹭。</span></div>
+    <div id="status" role="status" aria-live="polite"></div>
+    <div id="loading" role="status"><span>正在载入猫咪模型…</span><button id="retry" hidden>重新载入</button></div>
+    <dialog id="guide">
+      <div class="guide-title"><svg class="brandmark" aria-hidden="true"><use href="#catmark"/></svg><h2>怎样摸她</h2><button id="close" class="circle" aria-label="关闭说明"><svg><use href="#closemark"/></svg></button></div>
+      <ul class="gestures">
+        <li><b>让她来蹭</b><span>把鼠标停在胡须旁，等她靠过来。沿脸颊慢慢往下摸，按住下巴，她会抬起头。</span></li>
+        <li><b>碰爪和踩奶</b><span>点一下前爪，等她伸爪回碰。顺着肩背慢慢摸几下，看左右前爪交替踩奶。</span></li>
+        <li><b>打盹和轻唤</b><span>按 Z 让她趴在爪子上打个盹。点一下鼻尖，或轻唤一声，看她慢慢抬头。</span></li>
+        <li><b>绕到她身后</b><span>选择「环看」后拖动，或者直接拖动沙发上的空处。滚轮或双指捏合可拉近、拉远。</span></li>
+      </ul>
+      <div class="guide-keys"><span><kbd>N</kbd> 伸手等她</span><span><kbd>空格</kbd> 轻抚</span><span><kbd>←</kbd> <kbd>→</kbd> 环看</span><span><kbd>1</kbd> 至 <kbd>5</kbd> 换视角</span></div>
+      <p class="model-link"><a id="download-model" download="橘猫·午后.glb">下载猫咪模型（GLB）</a></p>
+      <div id="credit" class="credit"></div>
+    </dialog>
+  </main>
+  <script type="module" src="./app.js"></script>
+</body>
+</html>

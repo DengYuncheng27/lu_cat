@@ -1,0 +1,10 @@
+node_modules/
+output/
+.playwright-cli/
+dist/app.js
+dist/index.html
+dist/style.css
+AGENTS.local.md
+*.sqlite*
+.env
+__pycache__/
