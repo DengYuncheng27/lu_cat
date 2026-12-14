@@ -2,18 +2,36 @@ import {mountCatScene} from './scene.js';
 import {attachPetting} from './hand.js';
 import {assets} from './assets.js';
 import {modelProfile,modelCredit} from './model.js';
+import {setupWishes} from './wishes.js';
 
 const $=id=>document.getElementById(id);
 const room=$('room'), surface=$('surface'), canvas=$('fur'), guide=$('guide');
+const wishes=$('wishes'),openWishes=setupWishes(wishes);
+const modalOpen=()=>guide.open||wishes.open;
 let scene=null, mode='pet', cameraPointer=null, pinchDistance=0, sound=false;
 const touches=new Map(), reduced=matchMedia('(prefers-reduced-motion: reduce)');
 const viewButtons=[...document.querySelectorAll('[data-view]')];
 const modeButtons=[...document.querySelectorAll('[data-mode]')];
 let lastPat=null,dragStart=null;
+let feedbackTimer;
 try{sound=localStorage.getItem('at-home-petting.sound')==='on'}catch{}
 
+function feedback(text){
+  clearTimeout(feedbackTimer);
+  $('status').textContent=text;
+  $('tip').classList.toggle('reacting',!!text);
+  if(text)feedbackTimer=setTimeout(()=>feedback(''),3000);
+}
+function hint(){
+  $('tip-text').textContent=mode==='orbit'?'拖动环看 · 滚轮缩放':
+    scene?.getPose().asleep?'轻唤一声，或点点鼻尖叫醒她':
+    scene?.getView()==='rear'?'顺着后背摸摸她，试试碰一下尾尖':
+    scene?.getView()==='overhead'?'从肩膀顺着后背慢慢摸':
+    '停在胡须旁，等她来蹭你';
+}
 function selectedView(view){
   for(const button of viewButtons)button.setAttribute('aria-pressed',String(button.dataset.view===view));
+  hint();
 }
 function cameraReleased(){
   cameraPointer=null;pinchDistance=0;dragStart=null;
@@ -25,16 +43,25 @@ function resetInput(){
 function setMode(next){
   resetInput();mode=next;room.dataset.mode=next;
   for(const button of modeButtons)button.setAttribute('aria-pressed',String(button.dataset.mode===next));
-  $('tip-text').textContent=next==='orbit'?'拖动环看，滚轮或双指捏合调整距离。':
-    matchMedia('(pointer:coarse)').matches?'把手指轻按在脸颊旁，等她来蹭。':'把鼠标停在脸颊旁，等她来蹭。';
+  feedback('');hint();
 }
 function setView(view){
   if(!scene)return;
-  resetInput();scene.setView(view);selectedView(view);
+  resetInput();feedback('');scene.setView(view,reduced.matches);selectedView(view);
 }
 function callCat(){
   if(!scene)return;
   scene.call();pet.callSound();
+}
+function offer(){
+  if(!scene)return;
+  setMode('pet');
+  if(scene.getPose().asleep)scene.call();
+  if(['rear','overhead','free'].includes(scene.getView())){
+    scene.setView('front',true);selectedView('front');
+  }
+  surface.focus({preventScroll:true});
+  pet.startGesture(true);
 }
 function stopCameraPointer(event){
   touches.delete(event.pointerId);
@@ -91,7 +118,7 @@ surface.addEventListener('wheel',e=>{if(scene){e.preventDefault();scene.zoom(e.d
 const pet=attachPetting({
   surface,hand:$('hand'),handFlexSrc:assets.fingers,handAnchor:[.01222,.06352],
   soundEnabled:sound,reducedMotion:()=>reduced.matches,
-  canPet:()=>!!scene && mode==='pet' && cameraPointer===null && !guide.open,
+  canPet:()=>!!scene && mode==='pet' && cameraPointer===null && !modalOpen(),
   renderer:{mapPoint(cx,cy){
     const r=surface.getBoundingClientRect(),x=r.left+cx,y=r.top+cy,hit=scene?.hit(x,y);
     return {x:cx/r.width,y:cy/r.height,part:hit?.part||null,hit,near:scene?.probeHand(x,y,hit)};
@@ -131,6 +158,7 @@ function syncNap(){
   b.setAttribute('aria-pressed',String(!!down));
   b.querySelector('span').textContent=down?'叫醒':'打盹';
   b.title=(down?'叫醒':'打盹')+'（Z）';
+  hint();
 }
 function toggleNap(){
   if(!scene)return;
@@ -139,38 +167,46 @@ function toggleNap(){
   syncNap();
 }
 $('nap').onclick=toggleNap;
+$('offer').onclick=offer;
 $('call').onclick=callCat;
-for(const b of viewButtons)b.onclick=()=>setView(b.dataset.view);
+viewButtons.forEach((b,i)=>{
+  b.title=b.textContent+'（'+(i+1)+'）';
+  b.setAttribute('aria-keyshortcuts',String(i+1));
+  b.onclick=()=>setView(b.dataset.view);
+});
 for(const b of modeButtons)b.onclick=()=>setMode(b.dataset.mode);
 $('help').onclick=()=>{resetInput();guide.showModal()};
-$('close').onclick=()=>guide.close();
-guide.addEventListener('click',e=>{
-  if(e.target!==guide)return;
-  const r=guide.getBoundingClientRect();
-  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)guide.close();
-});
+$('wish').onclick=()=>{resetInput();openWishes()};
+for(const dialog of [guide,wishes]){
+  dialog.querySelector('.close').onclick=()=>dialog.close();
+  dialog.addEventListener('click',e=>{
+    if(e.target!==dialog)return;
+    const r=dialog.getBoundingClientRect();
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)dialog.close();
+  });
+}
 $('fullscreen').hidden=!document.fullscreenEnabled;
-$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await room.requestFullscreen()}catch{}};
+$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await room.requestFullscreen()}catch{feedback('当前浏览器无法进入全屏')}};
 document.addEventListener('fullscreenchange',()=>{
   const b=$('fullscreen'),active=!!document.fullscreenElement;
   b.setAttribute('aria-label',active?'退出全屏':'全屏');b.title=b.getAttribute('aria-label');
   b.querySelector('use').setAttribute('href',active?'#shrink':'#expand');
 });
 document.addEventListener('keydown',e=>{
-  if(!scene||guide.open||e.altKey||e.ctrlKey||e.metaKey)return;
+  if(!scene||modalOpen()||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
+  if(e.key==='?'&&!e.repeat){e.preventDefault();$('help').click();return}
+  if(e.code==='KeyN'&&!e.repeat){e.preventDefault();e.stopPropagation();offer();return}
   if(e.code==='KeyZ'&&!e.repeat){e.preventDefault();toggleNap();return}
   const b=viewButtons[Number(e.key)-1];
   if(/^[1-5]$/.test(e.key)&&b){e.preventDefault();setView(b.dataset.view);return}
   const d={ArrowLeft:[45,0],ArrowRight:[-45,0],ArrowUp:[0,-35],ArrowDown:[0,35]}[e.key];
   if(d){e.preventDefault();pet.reset();scene.orbit(...d);selectedView(null)}
-  // The camera and call buttons keep focus after a click. Let N still offer
-  // a hand, but leave Space on a focused button for keyboard activation.
-  if(mode==='pet'&&!e.repeat&&e.target!==surface&&
-      (e.code==='KeyN'||(e.code==='Space'&&e.target===document.body))){
+  // Preserve Space as the native activation key on focused buttons.
+  if(mode==='pet'&&!e.repeat&&e.code==='Space'&&e.target===document.body){
     e.preventDefault();surface.focus({preventScroll:true});
-    surface.dispatchEvent(new KeyboardEvent('keydown',{code:e.code,cancelable:true}));
+    pet.startGesture(false);
   }
-});
+},true);
 window.addEventListener('blur',resetInput);
 new ResizeObserver(()=>scene?.resize()).observe(surface);
 $('download-model').href=assets.cat;
@@ -180,21 +216,32 @@ for(const entry of modelCredit){
 }
 soundLabel();setMode('pet');
 async function loadCat(){
+  const loading=$('loading'),progress=$('progress'),label=$('load-text');
+  const controls=[surface,...document.querySelectorAll('.chrome')];
+  for(const control of controls)control.inert=true;
   $('loading').hidden=false;$('retry').hidden=true;
-  $('loading').firstElementChild.textContent='正在载入猫咪模型…';
   try{
     scene=await mountCatScene(canvas,{modelUrl:assets.cat,rigProfile:modelProfile,
       environmentUrl:assets.room,environmentType:'hdr',fabricUrl:assets.fabric,fabricNormalUrl:assets.fabricNormal,
+      onModelProgress({loaded,total}){
+        const bytes=Number(loading.dataset.bytes)||total;
+        if(!bytes)return;
+        const pct=Math.min(100,Math.floor(loaded/bytes*100));
+        if(progress.hasAttribute('value')&&progress.value===pct)return;
+        progress.value=pct;
+        label.textContent=pct===100?'午后正在伸懒腰…':'正在载入橘猫 · '+pct+'%';
+      },
       onReaction:text=>{
         syncNap();
-        $('status').textContent=text;
-        if(scene?.getNuzzle().phase==='sniff')room.classList.add('offered');
+        if(text)feedback(text);
       }});
     scene.resize();scene.setView('front',true);selectedView('front');
     room.dataset.scene='cat3d';room.classList.add('ready');$('loading').hidden=true;
+    for(const control of controls)control.inert=false;
   }catch(error){
     console.error('Cat scene could not start',error);
-    $('loading').firstElementChild.textContent=/webgl|context/i.test(String(error))?'需要开启浏览器的图形加速才能显示这只 3D 猫。':'猫咪模型未能载入。';
+    progress.hidden=true;
+    label.textContent=/webgl|context/i.test(String(error))?'请开启浏览器的图形加速，再重新载入。':'猫咪没能加载，请检查网络后重试。';
     $('retry').hidden=false;
   }
 }

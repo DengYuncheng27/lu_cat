@@ -4,8 +4,8 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="theme-color" content="#352d22">
-  <meta name="description" content="在家里的沙发旁，和一只橘猫待一会儿。摸摸耳朵和爪子，也可以绕到它身后。">
-  <title>在家撸猫 · 午后橘猫</title>
+  <meta name="description" content="在浏览器里摸摸橘猫「午后」，挠挠下巴，看她蹭手、踩奶、打盹。">
+  <title>赛博撸猫</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%235d4b36'/%3E%3Cpath d='m8 23 2-14 9 6 11-6 2 14c1 13-25 13-24 0Z' fill='none' stroke='%23fff4d8' stroke-width='2.3'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
 </head>
@@ -22,46 +22,103 @@
     <symbol id="closemark" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="orbitmark" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-28 12 12)"/><path d="M12 8v8m-3-6 3-2 3 2"/></symbol>
     <symbol id="handmark" viewBox="0 0 24 24"><path d="M8.5 12.2V6.4c0-1.7 2.6-1.7 2.6 0v4.2-6c0-1.7 2.7-1.7 2.7 0v6-4.7c0-1.8 2.7-1.8 2.7 0v5.8-3.3c0-1.8 2.8-1.8 2.8 0v6.5c0 3.8-2.6 6-6.3 6-2.6 0-4.4-1.3-5.6-3.1L4 13.2c-1.1-1.5.9-3.1 2.2-1.9l2.3 2.1z"/></symbol>
+    <symbol id="spark" viewBox="0 0 24 24"><path d="M10 3c.9 6.6 2.3 8.1 8 9-5.7.9-7.1 2.4-8 9-.9-6.6-2.3-8.1-8-9 5.7-.9 7.1-2.4 8-9Z"/><path d="M18.5 2v5m-2.5-2.5h5M20 16.5v4m-2-2h4"/></symbol>
+    <symbol id="star" viewBox="0 0 24 24"><path d="m12 2.5 3 6.2 6.8 1-4.9 4.8 1.1 6.8-6-3.2-6 3.2 1.1-6.8-4.9-4.8 6.8-1Z"/></symbol>
+    <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21C9 18.5 2.5 14 2.5 8.6 2.5 3 9.3 1.4 12 6c2.7-4.6 9.5-3 9.5 2.6C21.5 14 15 18.5 12 21Z"/></symbol>
+    <symbol id="paw" viewBox="0 0 24 24" fill="currentColor" stroke="none"><ellipse cx="8.6" cy="5.4" rx="2.4" ry="3.3" transform="rotate(-13 8.6 5.4)"/><ellipse cx="15.4" cy="5.4" rx="2.4" ry="3.3" transform="rotate(13 15.4 5.4)"/><ellipse cx="3.8" cy="10.6" rx="2.15" ry="2.9" transform="rotate(-25 3.8 10.6)"/><ellipse cx="20.2" cy="10.6" rx="2.15" ry="2.9" transform="rotate(25 20.2 10.6)"/><path d="M12 10c-3 0-4 2.6-6.2 5.2C3 18.5 5 22.6 9 21.4c2.2-.8 3.8-.8 6 0 4 1.2 6-2.9 3.2-6.2C16 12.6 15 10 12 10Z"/></symbol>
+    <symbol id="camera" viewBox="0 0 24 24"><path d="M3.5 7.5h3L8.7 4h6.6l2.2 3.5h3A1.5 1.5 0 0 1 22 9v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a1.5 1.5 0 0 1 1.5-1.5Z"/><circle cx="12" cy="13" r="4"/></symbol>
+    <symbol id="handmark" viewBox="0 0 24 24"><path d="M8.4 13V5.6a1.55 1.55 0 1 0-3.1 0v7l-1.1-1.5c-1.5-1.9-3.7-.2-2.5 1.9L6 19c3.4 5 13.4 3.7 13.4-3.5V8.4a1.6 1.6 0 0 0-3.2 0v2.7m0-2.7V5A1.8 1.8 0 0 0 12.6 5v5m0-5V3.7a2.1 2.1 0 0 0-4.2 0v2"/></symbol>
   </svg>
   <main id="room">
-    <div id="surface" tabindex="0" role="region" aria-label="抚摸猫咪。切换到环看可拖动视角，方向键也能转动。">
-      <canvas id="fur" aria-label="一只可以从各个方向观察和抚摸的三维家猫。"></canvas>
+    <div id="surface" tabindex="0" role="region" aria-label="抚摸猫咪，拖动空处或按方向键环看，滚轮缩放。">
+      <canvas id="fur" aria-label="可以从各个方向观察和抚摸的橘猫午后"></canvas>
       <img id="hand" alt="" draggable="false">
     </div>
-    <div class="shade top" aria-hidden="true"></div><div class="shade bottom" aria-hidden="true"></div>
+    <div class="shade top"></div><div class="shade bottom"></div>
     <header class="chrome">
-      <h1><svg class="brandmark" aria-hidden="true"><use href="#catmark"/></svg><span>在家撸猫</span></h1>
+      <h1><svg class="brandmark" aria-hidden="true"><use href="#catmark"/></svg>赛博撸猫</h1>
       <div class="utilities">
-        <button id="call" class="glass call" aria-label="轻唤猫咪" title="轻唤猫咪"><svg><use href="#callmark"/></svg><span>轻唤</span></button>
-        <button id="nap" class="glass sound" aria-pressed="false" title="打盹（Z）"><svg><use href="#crescent"/></svg><span>打盹</span></button>
-        <button id="sound" class="glass sound" aria-pressed="false" aria-label="开启呼噜声" title="开启呼噜声"><svg><use href="#quiet"/></svg><span>呼噜声</span></button>
-        <button id="fullscreen" class="glass circle" aria-label="全屏" title="全屏"><svg><use href="#expand"/></svg></button>
-        <button id="help" class="glass circle" aria-label="抚摸说明" title="抚摸说明"><svg><use href="#helpmark"/></svg></button>
+        <button id="wish" class="invite" aria-haspopup="dialog"><svg><use href="#spark"/></svg>许愿池</button>
+        <a class="repo" href="https://github.com/DengYuncheng27/lu_cat" target="_blank" rel="noopener noreferrer" aria-label="喜欢这只猫？去 GitHub 点个 Star" title="喜欢这只猫？去 GitHub 点个 Star"><svg><use href="#star"/></svg>GitHub Star</a>
+        <span class="divider"></span>
+        <button id="sound" class="circle" aria-pressed="false" aria-label="开启呼噜声" title="开启呼噜声"><svg><use href="#quiet"/></svg></button>
+        <button id="fullscreen" class="circle" aria-label="全屏" title="全屏"><svg><use href="#expand"/></svg></button>
+        <button id="help" class="circle" aria-label="玩法与快捷键" title="玩法与快捷键（?）" aria-haspopup="dialog"><svg><use href="#helpmark"/></svg></button>
       </div>
     </header>
     <footer class="chrome">
-      <div class="mode-switch" role="group" aria-label="操作方式">
-        <button data-mode="pet" aria-pressed="true"><svg><use href="#handmark"/></svg>抚摸</button>
-        <button data-mode="orbit" aria-pressed="false"><svg><use href="#orbitmark"/></svg>环看</button>
+      <div class="dock">
+        <div class="mode-switch" role="group" aria-label="操作方式">
+          <button data-mode="pet" aria-pressed="true" title="抚摸猫咪"><svg><use href="#paw"/></svg>抚摸</button>
+          <button data-mode="orbit" aria-pressed="false" title="拖动查看各个角度"><svg><use href="#orbitmark"/></svg>环看</button>
+        </div>
+        <span class="divider"></span>
+        <div class="actions" role="group" aria-label="和猫咪互动">
+          <button id="offer" title="伸手等她来蹭（N）" aria-keyshortcuts="N"><svg><use href="#handmark"/></svg>伸手</button>
+          <button id="call" title="轻唤猫咪"><svg><use href="#callmark"/></svg>轻唤</button>
+          <button id="nap" aria-pressed="false" aria-keyshortcuts="Z" title="打盹（Z）"><svg><use href="#crescent"/></svg><span>打盹</span></button>
+        </div>
       </div>
-      <div class="view-switch" role="group" aria-label="相机视角">
-        <button data-view="front" aria-pressed="true">全身</button><button data-view="side" aria-pressed="false">侧面</button><button data-view="rear" aria-pressed="false">背面</button><button data-view="overhead" aria-pressed="false">俯视</button><button data-view="face" aria-pressed="false">看脸</button>
+      <div id="tip">
+        <span id="tip-text"></span>
+        <span id="status" role="status" aria-live="polite"></span>
+      </div>
+      <div class="dock view-switch" role="group" aria-label="相机视角">
+        <svg aria-hidden="true" class="camera"><use href="#camera"/></svg>
+        <button data-view="front" aria-pressed="true">全身</button>
+        <button data-view="side" aria-pressed="false">侧面</button>
+        <button data-view="rear" aria-pressed="false">背面</button>
+        <button data-view="overhead" aria-pressed="false">俯视</button>
+        <button data-view="face" aria-pressed="false">看脸</button>
       </div>
     </footer>
-    <div id="tip"><span id="tip-text">把手停在脸颊旁，等她来蹭。</span></div>
-    <div id="status" role="status" aria-live="polite"></div>
-    <div id="loading" role="status"><span>正在载入猫咪模型…</span><button id="retry" hidden>重新载入</button></div>
-    <dialog id="guide">
-      <div class="guide-title"><svg class="brandmark" aria-hidden="true"><use href="#catmark"/></svg><h2>怎样摸她</h2><button id="close" class="circle" aria-label="关闭说明"><svg><use href="#closemark"/></svg></button></div>
+    <div id="loading" role="status">
+      <svg class="brandmark" aria-hidden="true"><use href="#catmark"/></svg>
+      <strong>赛博撸猫</strong>
+      <progress id="progress" max="100" aria-label="模型下载进度"></progress>
+      <span id="load-text">正在布置客厅…</span>
+      <button id="retry" hidden>重新载入</button>
+    </div>
+    <dialog id="guide" aria-labelledby="guide-heading">
+      <div class="guide-title">
+        <svg class="brandmark" aria-hidden="true"><use href="#catmark"/></svg>
+        <h2 id="guide-heading">她叫「午后」</h2>
+        <button class="circle close" aria-label="关闭说明" autofocus><svg><use href="#closemark"/></svg></button>
+      </div>
       <ul class="gestures">
-        <li><b>让她来蹭</b><span>把鼠标停在胡须旁，等她靠过来。沿脸颊慢慢往下摸，按住下巴，她会抬起头。</span></li>
-        <li><b>碰爪和踩奶</b><span>点一下前爪，等她伸爪回碰。顺着肩背慢慢摸几下，看左右前爪交替踩奶。</span></li>
-        <li><b>打盹和轻唤</b><span>按 Z 让她趴在爪子上打个盹。点一下鼻尖，或轻唤一声，看她慢慢抬头。</span></li>
-        <li><b>绕到她身后</b><span>选择「环看」后拖动，或者直接拖动沙发上的空处。滚轮或双指捏合可拉近、拉远。</span></li>
+        <li><b>等她来蹭</b><span>把鼠标停在胡须旁，或点「伸手」。等她凑过来，再沿着脸颊慢慢挠下巴。</span></li>
+        <li><b>碰碰爪子</b><span>轻点前爪，她会伸爪回应。顺着肩背摸几下，还能看她踩奶。</span></li>
+        <li><b>陪她打盹</b><span>点「打盹」让她趴下。想叫醒她，轻唤一声或点点鼻尖。</span></li>
+        <li><b>换个角度</b><span>拖动沙发空处环看，滚轮拉近或拉远。点任意视角，恢复该角度的默认距离。</span></li>
       </ul>
-      <div class="guide-keys"><span><kbd>N</kbd> 伸手等她</span><span><kbd>空格</kbd> 轻抚</span><span><kbd>←</kbd> <kbd>→</kbd> 环看</span><span><kbd>1</kbd> 至 <kbd>5</kbd> 换视角</span></div>
-      <p class="model-link"><a id="download-model" download="橘猫·午后.glb">下载猫咪模型（GLB）</a></p>
-      <div id="credit" class="credit"></div>
+      <div class="guide-keys">
+        <span><kbd>N</kbd> 伸手</span><span><kbd>空格</kbd> 轻抚</span><span><kbd>Z</kbd> 打盹</span>
+        <span><kbd>←</kbd> <kbd>→</kbd> 环看</span><span><kbd>1–5</kbd> 切换视角</span>
+      </div>
+      <details><summary>模型与素材</summary>
+        <div id="credit" class="credit"></div>
+        <a id="download-model" download="橘猫·午后.glb">下载猫咪模型（GLB）</a>
+      </details>
+    </dialog>
+    <dialog id="wishes" aria-labelledby="wish-heading">
+      <div class="guide-title">
+        <svg class="wish-spark" aria-hidden="true"><use href="#spark"/></svg>
+        <h2 id="wish-heading">下一只，想摸谁？</h2>
+        <button class="circle close" aria-label="关闭许愿池" autofocus><svg><use href="#closemark"/></svg></button>
+      </div>
+      <p class="intro">点爱心投票，可以多选。再点一次就能取消。</p>
+      <div id="wish-list" aria-label="动物和品种"></div>
+      <p id="wish-message" role="status"></p>
+      <button id="retry-wishes" hidden>重新加载</button>
+      <form id="wish-form" hidden>
+        <div class="form-heading">还有别的愿望？</div>
+        <div class="wish-fields">
+          <label>动物<input name="animal" required maxlength="12" autocomplete="off" placeholder="比如，狗"></label>
+          <label>品种（选填）<input name="breed" maxlength="20" autocomplete="off" placeholder="比如，金毛"></label>
+          <button class="submit" type="submit">许愿</button>
+        </div>
+        <p class="note">新愿望由作者确认后公开。只填动物和品种，请勿留下联系方式。</p>
+      </form>
     </dialog>
   </main>
   <script type="module" src="./app.js"></script>

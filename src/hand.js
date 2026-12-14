@@ -362,8 +362,11 @@ export function attachPetting({
     if (e.repeat || e.altKey || e.ctrlKey || e.metaKey || !['Space', 'KeyP','KeyN'].includes(e.code)) return;
     if (e.target.closest('button,a,input,textarea,select') || pointer !== null) return;
     e.preventDefault();
+    startGesture(e.code==='KeyN');
+  }
+  function startGesture(still) {
+    if (!canPet() || pointer !== null) return;
     wakeAudio();
-    const still=e.code==='KeyN';
     const offered=still?getRestPoint?.():null;
     const path = still?(offered?[offered,offered]:null):getStrokePath?.();
     if (!path || path.length < 2) return;
@@ -507,7 +510,7 @@ export function attachPetting({
   window.addEventListener('blur', reset, { signal });
   document.addEventListener('visibilitychange', () => { if (document.hidden) reset(); }, { signal });
   return {
-    setSound, callSound, reset,
+    setSound, callSound, reset, startGesture,
     destroy() {
       disposed = true;
       reset();

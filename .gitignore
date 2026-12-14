@@ -8,3 +8,18 @@ AGENTS.local.md
 *.sqlite*
 .env
 __pycache__/
+
+# Production characters and authoring files stay outside Git.
+*.[gG][lL][bB]
+*.[gG][lL][tT][fF]
+*.blend
+*.blend[0-9]*
+*.fbx
+*.obj
+*.usdz
+*.glb.gz
+*.glb.br
+*.bundle
+dist/*.html
+*offline*.html
+*离线*.html
