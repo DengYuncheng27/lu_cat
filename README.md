@@ -12,7 +12,7 @@
 - 网页版里，沿背顺毛时手掌会舒展开。移到耳根小幅来回挠，指尖会弯起来。按住下巴，等她把头抬起来。
 - 按 **Z** 陪她打盹，点「轻唤」或碰一下鼻尖叫醒她。
 - 按 **1–5** 切换全身、侧面、背面、俯视和看脸。拖动空处环看，滚轮缩放。
-- 点右上角的声音按钮开启呼噜声，按 **?** 查看玩法。
+- 点右上角的喇叭开启音效。慢慢顺毛、来回挠一挠，听听摩擦声和呼噜声的变化。轻唤时，她也会小声回应。按 **?** 查看玩法。
 
 ## 下一只，想摸谁？
 
@@ -48,3 +48,9 @@ npm start
 ## 素材
 
 网页版橘猫「午后」的网格、骨架、毛发与动作使用 Blender 制作。毛色与虹膜使用生成图作为材质参考。环境光和沙发布料来自 [Poly Haven](https://polyhaven.com/a/lythwood_lounge)。
+
+[互动音效](src/sounds/)剪辑自 Freesound 上的 [CC0](https://creativecommons.org/publicdomain/zero/1.0/) 录音。声音随应用打包，开启音效并与页面交互后在本地解码。
+
+- 顺毛、抓挠和轻触采用 [Sadiquecat](https://freesound.org/people/Sadiquecat/sounds/695629/) 和 [Rinus_Marais](https://freesound.org/people/Rinus_Marais/sounds/655462/) 录下的抚猫声。
+- 呼噜和回应采用 TSP-Talk 录下的[呼噜声](https://freesound.org/people/TSP-Talk/sounds/846064/)和[猫叫声](https://freesound.org/people/TSP-Talk/sounds/808411/)，以及 [Valerie-Vivegnis 录下的颤音](https://freesound.org/people/Valerie-Vivegnis/sounds/865419/)。
+- 轻唤采用 [Loonii 的唤猫声](https://freesound.org/people/Loonii/sounds/555814/)。

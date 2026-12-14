@@ -125,6 +125,7 @@ const pet=attachPetting({
     const r=surface.getBoundingClientRect(),x=r.left+cx,y=r.top+cy,hit=scene?.hit(x,y);
     return {x:cx/r.width,y:cy/r.height,part:hit?.part||null,hit,near:scene?.probeHand(x,y,hit)};
   }},
+  isAsleep:()=>!!scene?.getPose().asleep,
   getAffection:()=>scene?.getNuzzle().amount||0,
   getChin:()=>scene?.chinPoint(),
   getRestPoint(){
@@ -149,7 +150,7 @@ const pet=attachPetting({
 });
 function soundLabel(){
   const b=$('sound');b.setAttribute('aria-pressed',String(sound));
-  b.setAttribute('aria-label',sound?'关闭呼噜声':'开启呼噜声');b.title=b.getAttribute('aria-label');
+  b.setAttribute('aria-label',sound?'关闭音效':'开启音效');b.title=b.getAttribute('aria-label');
   b.querySelector('use').setAttribute('href',sound?'#speaker':'#quiet');
 }
 $('sound').onclick=()=>{sound=!sound;pet.setSound(sound);soundLabel();try{localStorage.setItem('at-home-petting.sound',sound?'on':'off')}catch{}};

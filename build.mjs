@@ -32,6 +32,7 @@ async function bundle(resources){
   const result=await build({
     entryPoints:[join(src,'app.js')],bundle:true,format:'esm',minify:true,write:false,
     target:'es2022',charset:'utf8',legalComments:'inline',logLevel:'warning',
+    loader:{'.mp3':'binary'},
     define:{__DEMO_CAT__:String(demo)},plugins:[plugin]
   });
   return result.outputFiles[0].text.replace(/[ \t]+$/gm,'');
