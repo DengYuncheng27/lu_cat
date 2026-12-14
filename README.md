@@ -23,7 +23,7 @@
 - 没找到喜欢的？点「自己许愿」，写下动物和品种或花色。新愿望会先出现在「我投的」，经作者确认后才公开。
 - 本地运行时，投票也留在本机。想让作者收到你的愿望，请在[线上许愿池](https://mimi.su7.space/)里提交。
 
-喜欢这只猫的话，欢迎给[赛博撸猫](https://github.com/DengYuncheng27/lu_cat)点颗 Star。
+喜欢这个项目，点一下标题旁的小爱心就行。总数包含初始的 15 颗心，每个浏览器可再点亮一颗，再点可以取消。也欢迎给 [赛博撸猫](https://github.com/DengYuncheng27/lu_cat) 点颗 Star。
 
 ## 本地运行
 
@@ -42,7 +42,7 @@ npm start
 打开 [本地页面](http://127.0.0.1:18782/)。修改前端后重新执行 `npm run build` 并刷新。运行 `npm test` 可检查许愿、撤回、数据持久化和可见范围。
 
 - 前端用 Three.js 渲染。正式站的橘猫和三维手部模型单独维护，仓库不包含这两份模型，本地示例也不会从线上下载它们。示例使用图片显示手部，与正式站共用手势识别逻辑。构建时保留 `dist/media/` 里的图片和环境贴图，只更新 HTML、CSS 和 JavaScript。
-- 许愿池使用 Node.js 和 SQLite。投票通过同站 Cookie 中的随机值识别浏览器，数据库保存其摘要、愿望和投票关系。清除 Cookie 或换浏览器会产生新身份。
+- 项目点赞和许愿池使用 Node.js 和 SQLite，通过同站 Cookie 中的随机值识别浏览器。点赞与动物投票分开计数，分别保存不同的摘要。清除 Cookie 或换浏览器会产生新身份。
 - 本地数据库默认位于 `output/wishes.sqlite`。可通过 `STATE_DIRECTORY` 指定数据目录。使用 `node server.mjs list` 查看愿望，`node server.mjs publish ID` 确认公开，`node server.mjs hide ID` 隐藏。
 - 生产模式下由 Web 服务器提供静态文件并转发 `/api/wishes`。管理命令只在服务器本地运行。
 

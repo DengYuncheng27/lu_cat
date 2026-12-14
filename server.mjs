@@ -7,6 +7,7 @@ import {fileURLToPath} from 'node:url';
 
 const production=process.env.NODE_ENV==='production';
 const cookie=production?'__Host-mimi':'mimi-local';
+const initialHearts=15;
 // The first six pairs keep their original names and IDs. Never reset votes or review state.
 const candidates=[
   ['狗','萨摩耶','萨摩 微笑天使 samoyed'],['猫','布偶猫','布偶 仙女猫 ragdoll'],
@@ -80,7 +81,8 @@ export function openWishes(path){
     'CREATE TABLE IF NOT EXISTS votes ('+
     'wish INTEGER REFERENCES wishes(id) ON DELETE CASCADE, voter TEXT NOT NULL,'+
     'PRIMARY KEY(wish,voter)) WITHOUT ROWID;'+
-    'CREATE INDEX IF NOT EXISTS mine ON votes(voter);'
+    'CREATE INDEX IF NOT EXISTS mine ON votes(voter);'+
+    'CREATE TABLE IF NOT EXISTS project_likes (voter TEXT PRIMARY KEY) WITHOUT ROWID;'
   );
   const seed=db.prepare("INSERT OR IGNORE INTO wishes(animal,breed,state) VALUES (?,?,'public')");
   db.exec('BEGIN IMMEDIATE');
@@ -138,9 +140,20 @@ function change(db,voter,data){
   return {id:wish.id,changed:!!changes};
 }
 
-async function readJson(req){
-  if(req.headers['content-type']?.split(';')[0]!=='application/json'||req.headers['x-mimi']!=='wish')
-    fail(403,'请从许愿池提交。');
+function projectLikes(db,voter){
+  const {count,liked}=db.prepare('SELECT (SELECT count(*) FROM project_likes) AS count, '+
+    'EXISTS(SELECT 1 FROM project_likes WHERE voter=?) AS liked').get(voter);
+  return {count:initialHearts+count,initial:initialHearts,liked:!!liked};
+}
+function setProjectLike(db,voter,data){
+  if(typeof data?.active!=='boolean')fail(400,'请选择喜欢或取消喜欢。');
+  db.prepare(data.active?'INSERT OR IGNORE INTO project_likes(voter) VALUES (?)':
+    'DELETE FROM project_likes WHERE voter=?').run(voter);
+}
+
+async function readJson(req,action){
+  if(req.headers['content-type']?.split(';')[0]!=='application/json'||req.headers['x-mimi']!==action)
+    fail(403,'请在本站提交。');
   const chunks=[];
   let size=0;
   for await(const chunk of req){
@@ -165,7 +178,7 @@ function serveLocal(url,res){
 export function createApp(db){
   return createServer(async(req,res)=>{
     res.setHeader('Cache-Control','no-store');
-    const url=req.url.split('?')[0];
+    const [url,query]=req.url.split('?');
     if(url==='/api/health')return res.end(basename(process.cwd()));
     res.setHeader('Content-Type','application/json; charset=utf-8');
     try{
@@ -173,27 +186,31 @@ export function createApp(db){
         if(!production&&req.method==='GET')return serveLocal(url,res);
         fail(404,'找不到页面。');
       }
+      // The production proxy exposes only this endpoint. Keep project likes
+      // separate from the wish board, including its private nominations.
+      const likes=new URLSearchParams(query).get('scope')==='likes';
       const write=req.method==='POST';
       if(!write&&req.method!=='GET')fail(405,'不支持此操作。');
       if(req.headers['sec-fetch-site']==='cross-site'||(write&&production&&req.headers.origin!=='https://mimi.su7.space'))
         fail(403,'请在本站提交。');
       let token=req.headers.cookie?.split(/;\s*/).find(s=>s.startsWith(cookie+'='))?.slice(cookie.length+1);
       if(!token||!/^[a-f0-9]{48}$/.test(token)){
-        if(write)fail(403,'请允许本站使用 Cookie，再重新打开许愿池。');
+        if(write)fail(403,'请允许本站使用 Cookie，再刷新页面。');
         token=randomBytes(24).toString('hex');
         res.setHeader('Set-Cookie',cookie+'='+token+'; Max-Age=31536000; Path=/; HttpOnly; SameSite=Strict'+(production?'; Secure':''));
       }
-      const voter=createHash('sha256').update(token).digest('hex');
+      const voter=createHash('sha256').update(likes?'project:'+token:token).digest('hex');
       let result;
       if(write){
-        const data=await readJson(req);
+        const data=await readJson(req,likes?'like':'wish');
         db.exec('BEGIN IMMEDIATE');
         try{
-          result=change(db,voter,data);
+          if(likes)setProjectLike(db,voter,data);
+          else result=change(db,voter,data);
           db.exec('COMMIT');
         }catch(error){db.exec('ROLLBACK');throw error}
       }
-      res.end(JSON.stringify({wishes:board(db,voter),...result}));
+      res.end(JSON.stringify(likes?projectLikes(db,voter):{wishes:board(db,voter),...result}));
     }catch(error){
       res.statusCode=error.status??500;
       res.end(JSON.stringify({error:error.status?error.message:'许愿池暂时不可用，请稍后再试。'}));

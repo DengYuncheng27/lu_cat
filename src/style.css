@@ -50,6 +50,23 @@ footer { bottom:clamp(19px,3.1vh,39px) }
 .chrome button:active,.repo:active,.close:active { transform:scale(.95) }
 h1 { display:flex; align-items:center; gap:11px; font-size:25px; font-weight:700; letter-spacing:.085em; margin:0; text-shadow:0 2px 12px #2f160c77 }
 .brandmark { width:40px; height:40px; stroke-width:1.9; filter:drop-shadow(0 1px 4px #29181255) }
+.identity { display:flex; align-items:center; gap:12px; position:relative }
+#project-like { height:44px; pointer-events:auto; font-size:14px; font-variant-numeric:tabular-nums }
+#project-like > span {
+  display:flex; align-items:center; justify-content:center; gap:6px; padding:0 12px; min-width:78px; height:34px;
+  background:#2e1f15a6; box-shadow:inset 0 0 0 1px #fff4e12b; border-radius:20px;
+  transition:background .2s,color .2s;
+}
+#project-like svg { color:#ffbdaf; width:19px; height:19px; stroke-width:2 }
+#project-like[aria-pressed=true] > span { color:#9a332c; background:#ffe9df }
+#project-like[aria-pressed=true] svg { color:#d94a45; fill:currentColor; animation:heart-pop .44s ease-out }
+@media (hover:hover) {
+  #project-like[aria-pressed=false]:hover > span { background:#522f27e0 }
+}
+#like-error:not(:empty) {
+  position:absolute; top:100%; left:0; background:#38261ee8; padding:7px 12px; border-radius:12px;
+  color:white; white-space:nowrap; font-size:13px;
+}
 .dock,.mode-switch,.actions,.utilities { display:flex; align-items:center; gap:3px }
 .utilities,.dock {
   pointer-events:auto; padding:5px; border-radius:28px; font-size:14px;
@@ -268,6 +285,10 @@ button.wish-row:hover .portrait { transform:rotate(-6deg) scale(1.04) }
 .compact header { top:var(--top) }
 .compact h1 { white-space:nowrap; font-size:clamp(17px,5vw,21px); gap:7px; letter-spacing:.055em; text-shadow:0 1px 7px #28170d77 }
 .compact .brandmark { width:30px; height:30px }
+.compact .identity { gap:6px }
+.compact #project-like { font-size:12px }
+.compact #project-like > span { height:30px; gap:4px; padding:0 6px; min-width:58px }
+.compact #project-like svg { width:17px; height:17px }
 .compact .shade.top { height:calc(var(--top) + 108px); background:linear-gradient(#25160991,transparent) }
 .compact .shade.bottom { height:calc(var(--bottom) + 172px); background:linear-gradient(0deg,#30190d99,transparent) }
 .compact .utilities,.compact .dock {
@@ -310,12 +331,24 @@ button.wish-row:hover .portrait { transform:rotate(-6deg) scale(1.04) }
 .compact.interacted[data-mode=pet] #tip-text { opacity:0 }
 #room.compact.petting .dock,#room.compact.petting .utilities { opacity:.8 }
 .compact.choosing .view-switch { animation:arrive .18s ease-out }
-@media (max-width:360px) {
-  #room.compact { --left:10px; --right:10px }
-  .compact .utilities { gap:3px }
+@media (max-width:440px) {
+  .compact .utilities .invite { padding-inline:10px }
+  .compact .invite svg { display:none }
+  .compact h1 { font-size:clamp(16px,4.6vw,20px); gap:5px }
+  .compact h1 .brandmark { width:26px; height:26px }
+}
+@media (max-width:384px) {
+  #room.compact { --left:max(10px,env(safe-area-inset-left)); --right:max(10px,env(safe-area-inset-right)) }
+  .compact .utilities { gap:4px }
   .compact .utilities .invite { padding-inline:9px; font-size:13px }
-  .compact .brandmark { width:26px; height:26px }
   .compact .view-switch button { font-size:13px }
+}
+@media (max-width:365px) {
+  .compact #project-like > span { min-width:54px; padding-inline:4px; gap:3px; font-size:11px }
+  .compact #project-like svg { width:16px }
+}
+@media (max-width:349px) {
+  .compact h1 .brandmark { display:none }
 }
 
 /* Keep the centre clear even when a phone is held sideways. */

@@ -21,21 +21,62 @@ async function site(t,path=':memory:'){
     closed=true;
   }
   t.after(close);
-  async function visit(){
-    const response=await fetch(url);
+  async function visit(query=''){
+    const response=await fetch(url+query);
     assert.equal(response.headers.get('cache-control'),'no-store');
     const cookie=response.headers.get('set-cookie');
     assert.match(cookie,/HttpOnly; SameSite=Strict/);
     return cookie.split(';')[0];
   }
-  async function request(cookie,data,expected=200,headers={}){
-    const res=await fetch(url,{method:data===undefined?'GET':'POST',body:JSON.stringify(data),
+  async function request(cookie,data,expected=200,headers={},query=''){
+    const res=await fetch(url+query,{method:data===undefined?'GET':'POST',body:JSON.stringify(data),
       headers:{cookie,'content-type':'application/json','x-mimi':'wish',...headers}});
     assert.equal(res.status,expected);
+    assert.equal(res.headers.get('cache-control'),'no-store');
     return res.json();
   }
-  return {db,visit,request,close};
+  const likes=(cookie,data,expected,headers)=>request(cookie,data,expected,{'x-mimi':'like',...headers},'?scope=likes');
+  return {db,visit,request,likes,close};
 }
+
+test('project likes persist separately from wish votes and count each browser once',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'mimi-')),path=join(dir,'likes.sqlite');
+  const first=await site(t,path);
+  const a=await first.visit('?scope=likes'),b=await first.visit();
+  const on={active:true},off={active:false};
+  assert.deepEqual(await first.likes(a),{initial:15,count:15,liked:false});
+  assert.equal(first.db.prepare('SELECT count(*) AS n FROM project_likes').get().n,0);
+  await first.request(a,{id:2,active:true});
+  await first.request(a,{animal:'斑马'});
+  const pair=await Promise.all([first.likes(a,on),first.likes(a,on)]);
+  for(const result of pair)assert.deepEqual(result,{initial:15,count:16,liked:true});
+  assert.deepEqual(await first.likes(b),{initial:15,count:16,liked:false});
+  assert.deepEqual(await first.likes(b,on),{initial:15,count:17,liked:true});
+  await first.close();
+  const second=await site(t,path);
+  assert.deepEqual(await second.likes(a),{initial:15,count:17,liked:true});
+  assert.deepEqual(await second.likes(a,off),{initial:15,count:16,liked:false});
+  assert.deepEqual(await second.likes(a,off),{initial:15,count:16,liked:false});
+  assert.deepEqual(await second.likes(b),{initial:15,count:16,liked:true});
+  assert.deepEqual(await second.likes(b,off),{initial:15,count:15,liked:false});
+  const mine=(await second.request(a)).wishes.filter(w=>w.voted);
+  assert.equal(mine.length,2);
+  assert.ok(mine.some(w=>w.id===2&&w.votes===1));
+  assert.ok(mine.some(w=>w.pending&&w.animal==='斑马'));
+  await second.close();
+  rmSync(dir,{recursive:true});
+});
+
+test('only same-site requests with a browser cookie may change project likes',async t=>{
+  const {visit,likes,request}=await site(t);
+  const key=await visit(),on={active:true};
+  await likes('',on,403);
+  await likes(key,on,403,{'sec-fetch-site':'cross-site'});
+  await likes(key,on,403,{'x-mimi':'wish'});
+  await request(key,{id:1,active:true},403,{'x-mimi':'like'});
+  for(const data of [null,[],{},{active:1},{active:'false'}])await likes(key,data,400);
+  assert.deepEqual(await likes(key),{initial:15,count:15,liked:false});
+});
 
 test('voting is idempotent, per browser, reversible, and survives a restart',async t=>{
   const dir=mkdtempSync(join(tmpdir(),'mimi-')),path=join(dir,'test.sqlite');

@@ -35,7 +35,13 @@
     </div>
     <div class="shade top"></div><div class="shade bottom"></div>
     <header class="chrome">
-      <h1><svg class="brandmark" aria-hidden="true"><use href="#catmark"/></svg>赛博撸猫</h1>
+      <div class="identity">
+        <h1><svg class="brandmark" aria-hidden="true"><use href="#catmark"/></svg>赛博撸猫</h1>
+        <button id="project-like" aria-pressed="false" aria-label="喜欢这个项目" title="喜欢这个项目" hidden>
+          <span><svg aria-hidden="true"><use href="#heart"/></svg><span id="like-count">喜欢</span></span>
+        </button>
+        <span id="like-error" role="status"></span>
+      </div>
       <div class="utilities">
         <button id="wish" class="invite" aria-haspopup="dialog"><svg><use href="#spark"/></svg>许愿池</button>
         <a class="repo" href="https://github.com/DengYuncheng27/lu_cat" target="_blank" rel="noopener noreferrer" aria-label="喜欢这只猫？去 GitHub 点个 Star" title="喜欢这只猫？去 GitHub 点个 Star"><svg><use href="#star"/></svg>GitHub Star</a>

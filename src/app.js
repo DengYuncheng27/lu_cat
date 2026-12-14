@@ -5,10 +5,12 @@ import {assets} from './assets.js';
 import {modelProfile,modelCredit} from './model.js';
 import {setupWishes} from './wishes.js';
 import {createReactions} from './reactions.js';
+import {setupProjectLike} from './project-like.js';
 
 const $=id=>document.getElementById(id);
 const room=$('room'), surface=$('surface'), canvas=$('fur'), guide=$('guide');
 const wishes=$('wishes'),openWishes=setupWishes(wishes);
+setupProjectLike($('project-like'),$('like-count'),$('like-error'));
 const modalOpen=()=>guide.open||wishes.open;
 let scene=null, mode='pet', cameraPointer=null, pair=null, pairFrame=0, sound=false;
 const touches=new Map(), reduced=matchMedia('(prefers-reduced-motion: reduce)');
