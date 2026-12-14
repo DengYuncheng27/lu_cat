@@ -152,6 +152,8 @@ export function setupWishes(dialog){
   }
   function select(next,reset=true){
     category=next;page=0;relatedPage=0;
+    $('wish-results').scrollTop=0;
+    if(next==='全部')groups.scrollLeft=0;
     if(reset)query.value='';
     if(!loading&&!saving)message(next==='我的'?'这里记录了当前浏览器投过的愿望，点一下就能撤回。':hint);
     sort();render();
@@ -166,8 +168,8 @@ export function setupWishes(dialog){
   query.oninput=()=>select('全部',false);
   $('clear-wish').onclick=()=>{select('全部');query.focus()};
   order.onchange=()=>select(category,false);
-  $('wish-prev').onclick=()=>{page--;render()};
-  $('wish-next').onclick=()=>{page++;render()};
+  $('wish-prev').onclick=()=>{page--;render();$('wish-results').scrollTop=0};
+  $('wish-next').onclick=()=>{page++;render();$('wish-results').scrollTop=0};
   $('wish-more').onclick=()=>{relatedPage++;render()};
   dialog.addEventListener('keydown',event=>{
     if(board.hidden||pages.hidden||event.isComposing||event.altKey||event.ctrlKey||event.metaKey||

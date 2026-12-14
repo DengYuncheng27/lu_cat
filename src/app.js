@@ -4,28 +4,30 @@ import {createDemoHand} from './demo-hand.js';
 import {assets} from './assets.js';
 import {modelProfile,modelCredit} from './model.js';
 import {setupWishes} from './wishes.js';
+import {createReactions} from './reactions.js';
 
 const $=id=>document.getElementById(id);
 const room=$('room'), surface=$('surface'), canvas=$('fur'), guide=$('guide');
 const wishes=$('wishes'),openWishes=setupWishes(wishes);
 const modalOpen=()=>guide.open||wishes.open;
-let scene=null, mode='pet', cameraPointer=null, pinchDistance=0, sound=false;
+let scene=null, mode='pet', cameraPointer=null, pair=null, pairFrame=0, sound=false;
 const touches=new Map(), reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const compact=matchMedia('(max-width:800px), (max-width:1024px) and (max-height:520px)');
+const viewToggle=$('switch-view');
 const viewButtons=[...document.querySelectorAll('[data-view]')];
 const modeButtons=[...document.querySelectorAll('[data-mode]')];
 let lastPat=null,dragStart=null;
-let feedbackTimer;
 try{sound=localStorage.getItem('at-home-petting.sound')==='on'}catch{}
 
-function feedback(text){
-  clearTimeout(feedbackTimer);
+const reactions=createReactions(text=>{
   $('status').textContent=text;
   $('tip').classList.toggle('reacting',!!text);
-  if(text)feedbackTimer=setTimeout(()=>feedback(''),3000);
-}
+  if(text)room.classList.add('interacted');
+});
 function hint(){
   $('tip-text').textContent=mode==='orbit'?'拖动环看 · 滚轮缩放':
     scene?.getPose().asleep?'轻唤一声，或点点鼻尖叫醒她':
+    compact.matches?'单指抚摸 · 双指环看或缩放':
     scene?.getView()==='rear'?'顺着后背摸摸她，试试碰一下尾尖':
     scene?.getView()==='overhead'?'从肩膀顺着后背慢慢摸':
     '停在胡须旁，等她来蹭你';
@@ -35,20 +37,32 @@ function selectedView(view){
   hint();
 }
 function cameraReleased(){
-  cameraPointer=null;pinchDistance=0;dragStart=null;
+  cancelAnimationFrame(pairFrame);
+  cameraPointer=pair=dragStart=null;pairFrame=0;
   room.classList.remove('dragging');
 }
 function resetInput(){
-  pet.reset();scene?.release();scene?.clearHand();touches.clear();cameraReleased();
+  reactions.release();pet.reset();scene?.release();scene?.clearHand();touches.clear();cameraReleased();
 }
 function setMode(next){
   resetInput();mode=next;room.dataset.mode=next;
   for(const button of modeButtons)button.setAttribute('aria-pressed',String(button.dataset.mode===next));
-  feedback('');hint();
+  reactions.clear();hint();
+}
+function showViews(open){
+  room.classList.toggle('choosing',open);
+  viewToggle.setAttribute('aria-expanded',String(open));
+  viewToggle.querySelector('use').setAttribute('href',open?'#closemark':'#camera');
+  viewToggle.querySelector('span').textContent=open?'收起':'视角';
 }
 function setView(view){
   if(!scene)return;
-  resetInput();feedback('');scene.setView(view,reduced.matches);selectedView(view);
+  if(room.classList.contains('choosing')){
+    showViews(false);
+    viewToggle.focus({preventScroll:true});
+  }
+  resetInput();reactions.clear();
+  scene.setView(view,reduced.matches);selectedView(view);
 }
 function callCat(){
   if(!scene)return;
@@ -64,35 +78,58 @@ function offer(){
   surface.focus({preventScroll:true});
   pet.startGesture(true);
 }
+function fingerPair(){
+  const [a,b]=touches.values();
+  return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,d:Math.max(1,Math.hypot(a.x-b.x,a.y-b.y))};
+}
+// Read both fingers together, once per frame. A symmetric pinch should not
+// rotate the camera while the two separate pointermove events arrive.
+function movePair(){
+  pairFrame=0;
+  const next=fingerPair(),dx=next.x-pair.x,dy=next.y-pair.y;
+  if(Math.hypot(dx,dy)>1.5){
+    const wasPreset=scene.getView()!=='free';
+    scene.orbit(dx,dy);
+    if(wasPreset)selectedView(null);
+    pair.x=next.x;pair.y=next.y;
+  }
+  if(Math.abs(next.d-pair.d)>1.5){
+    scene.zoom(Math.log(pair.d/next.d)*650);
+    pair.d=next.d;
+  }
+}
 function stopCameraPointer(event){
+  if(event.isPrimary)reactions.release();
+  if(pairFrame){cancelAnimationFrame(pairFrame);movePair()}
   touches.delete(event.pointerId);
-  if(cameraPointer!==event.pointerId && !pinchDistance)return;
-  if(event.type==='pointerup' && dragStart && !dragStart.moved && mode==='pet' && !pinchDistance){
+  if(cameraPointer!==event.pointerId && !pair)return;
+  if(event.type==='pointerup' && dragStart && !dragStart.moved && mode==='pet' && !pair){
     const t=performance.now(),p=[event.clientX,event.clientY];
     if(lastPat && t-lastPat.t<440 && Math.hypot(p[0]-lastPat.p[0],p[1]-lastPat.p[1])<32){
       callCat();lastPat=null;
     }else lastPat={t,p};
   }
   cameraReleased();
-  if(touches.size===1){
-    const [id,p]=touches.entries().next().value;
-    cameraPointer=id;dragStart={...p,moved:true};room.classList.add('dragging');
-  }
+  // Ignore the remaining finger until lift. The next touch pets immediately.
+  if(touches.size)cameraPointer=touches.keys().next().value;
+  if(touches.size>1)pair=fingerPair();
 }
 // Capture camera gestures before the hand can claim the same pointer.
 surface.addEventListener('pointerdown',e=>{
   if(!scene)return;
+  if(room.classList.contains('choosing'))showViews(false);
   if(e.pointerType==='touch')touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
   const pinch=touches.size>1;
   if(!pinch && e.button===0 && mode==='pet'){
+    if(e.pointerType==='touch'){reactions.contact(true);return}
     const hit=scene.hit(e.clientX,e.clientY);
-    if(hit||scene.probeHand(e.clientX,e.clientY,hit))return;
+    if(hit||scene.probeHand(e.clientX,e.clientY,hit)){reactions.contact(true);return}
   }
   if(e.button!==0 && e.button!==2 && e.button!==1)return;
-  pet.reset();scene.release();scene.clearHand();cameraPointer=e.pointerId;
+  reactions.release();pet.reset();scene.release();scene.clearHand();cameraPointer=e.pointerId;
   dragStart={x:e.clientX,y:e.clientY,moved:false};
   if(pinch){
-    const [a,b]=touches.values();pinchDistance=Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
+    pair=fingerPair();reactions.cancelPending();
   }
   // The hand releases the first finger when a second finger starts a pinch.
   // Keep its motion and release on the surface, even over the toolbar.
@@ -103,9 +140,9 @@ surface.addEventListener('pointerdown',e=>{
 },true);
 surface.addEventListener('pointermove',e=>{
   if(touches.has(e.pointerId))touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
-  if(pinchDistance && touches.size>=2){
-    const [a,b]=touches.values(),d=Math.max(1,Math.hypot(a.x-b.x,a.y-b.y));
-    scene.zoom(Math.log(pinchDistance/d)*650);pinchDistance=d;return;
+  if(pair){
+    if(!pairFrame)pairFrame=requestAnimationFrame(movePair);
+    return;
   }
   if(cameraPointer!==e.pointerId || !dragStart)return;
   const dx=e.clientX-dragStart.x,dy=e.clientY-dragStart.y;
@@ -144,6 +181,7 @@ const pet=attachPetting({
     if(!scene)return;
     scene.offerHand(s.within?s.near:null,s);
     if(!s.within || !s.hit){scene.release();return}
+    if(!s.down&&(s.gesture==='stroke'||s.gesture==='scratch'))reactions.contact(false);
     scene.pet(s.hit,s);
   },
   onContactChange(active){room.classList.toggle('petting',active)}
@@ -177,6 +215,7 @@ viewButtons.forEach((b,i)=>{
   b.onclick=()=>setView(b.dataset.view);
 });
 for(const b of modeButtons)b.onclick=()=>setMode(b.dataset.mode);
+viewToggle.onclick=()=>showViews(!room.classList.contains('choosing'));
 $('help').onclick=()=>{resetInput();guide.showModal()};
 $('wish').onclick=()=>{resetInput();openWishes()};
 for(const dialog of [guide,wishes]){
@@ -188,14 +227,37 @@ for(const dialog of [guide,wishes]){
   });
 }
 $('fullscreen').hidden=!document.fullscreenEnabled;
-$('fullscreen').onclick=async()=>{try{if(document.fullscreenElement)await document.exitFullscreen();else await room.requestFullscreen()}catch{feedback('当前浏览器无法进入全屏')}};
+$('fullscreen').onclick=async()=>{
+  if(guide.open)guide.close();
+  try{if(document.fullscreenElement)await document.exitFullscreen();else await room.requestFullscreen()}
+  catch{reactions.react('当前浏览器无法进入全屏','action')}
+};
 document.addEventListener('fullscreenchange',()=>{
   const b=$('fullscreen'),active=!!document.fullscreenElement;
   b.setAttribute('aria-label',active?'退出全屏':'全屏');b.title=b.getAttribute('aria-label');
   b.querySelector('use').setAttribute('href',active?'#shrink':'#expand');
 });
+function layout(){
+  const tools=document.querySelector('.utilities'),repo=document.querySelector('.repo');
+  room.classList.toggle('compact',compact.matches);
+  showViews(false);
+  if(compact.matches){
+    if(mode==='orbit')setMode('pet');
+    $('guide-tools').append($('fullscreen'),repo);
+  }else{
+    tools.insertBefore(repo,tools.querySelector('.divider'));
+    tools.insertBefore($('fullscreen'),$('help'));
+  }
+  surface.setAttribute('aria-label',compact.matches?'单指滑动抚摸，双指拖动环看，捏合缩放。':'抚摸猫咪，拖动空处或按方向键环看，滚轮缩放。');
+  $('help').title=compact.matches?'玩法与设置':'玩法与快捷键（?）';
+  $('help').setAttribute('aria-label',compact.matches?'玩法与设置':'玩法与快捷键');
+  hint();
+}
+compact.addEventListener('change',layout);
+layout();
 document.addEventListener('keydown',e=>{
   if(!scene||modalOpen()||e.altKey||e.ctrlKey||e.metaKey||e.isComposing)return;
+  if(e.key==='Escape'&&room.classList.contains('choosing')){showViews(false);viewToggle.focus();return}
   if(e.key==='?'&&!e.repeat){e.preventDefault();$('help').click();return}
   if(e.code==='KeyN'&&!e.repeat){e.preventDefault();e.stopPropagation();offer();return}
   if(e.code==='KeyZ'&&!e.repeat){e.preventDefault();toggleNap();return}
@@ -232,9 +294,9 @@ async function loadCat(){
         progress.value=pct;
         label.textContent=pct===100?'午后正在伸懒腰…':'正在载入橘猫 · '+pct+'%';
       },
-      onReaction:text=>{
-        syncNap();
-        if(text)feedback(text);
+      onReaction:(text,kind)=>{
+        if(kind==='action')syncNap();
+        reactions.react(text,kind);
       }});
     scene.resize();scene.setView('front',true);selectedView('front');
     room.dataset.scene='cat3d';room.classList.add('ready');$('loading').hidden=true;

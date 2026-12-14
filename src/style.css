@@ -250,12 +250,147 @@ button.wish-row:hover .portrait { transform:rotate(-6deg) scale(1.04) }
 @media (prefers-reduced-motion:reduce) {
   *,*::after,*::before { transition:none!important; animation:none!important }
 }
-@media(max-width:650px){.call{height:39px;gap:5px;padding:0 10px}.call svg{width:17px;height:17px}}
-@media(max-width:360px){.utilities{gap:4px}.brandmark{max-width:25px}.call{padding:0 8px}}
-@media(max-width:650px){header{padding: max(16px,env(safe-area-inset-top)) max(14px,env(safe-area-inset-right)) 0 max(16px,env(safe-area-inset-left))}h1{font-size:22px;gap:8px}.brandmark{width:30px;height:30px}.utilities{gap:6px}.circle,.sound{width:39px;height:39px}.sound{padding:0}.sound span{display:none}.circle svg,.sound svg{width:18px;height:18px}footer{flex-direction:column-reverse;align-items:center;gap:10px;padding:0 10px max(17px,env(safe-area-inset-bottom))}.view-switch button{min-height:41px;padding-right:13px}.view-switch{gap:1px}.thumb{width:29px;height:29px}#tip{font-size:13px}.shade.top{height:110px}.shade.bottom{height:150px}}
-@media(max-height:470px) and (orientation:landscape){header{padding-top:9px}footer{padding-bottom:10px}.shade.top,.shade.bottom{height:76px}.circle,.sound{height:34px}.circle{width:34px}.view-switch button{min-height:30px;padding-top:2px;padding-bottom:2px}.thumb{width:25px;height:25px}#tip{font-size:12px}}
-@media(max-width:360px){header{padding-left:12px;padding-right:12px}h1{font-size:19px;gap:5px;white-space:nowrap}.utilities{gap:4px}.utilities .circle,.utilities .sound{width:33px;height:34px}.utilities .call{height:34px;padding:0 8px}}
-@media(max-width:650px){footer{flex-direction:row;gap:8px;padding:0 12px max(18px,env(safe-area-inset-bottom))}.view-switch button{padding:7px 9px;font-size:13px;min-height:36px}.mode-switch button{padding:7px 9px;font-size:13px;min-height:36px;gap:4px}.mode-switch svg{width:16px;height:16px}#tip{bottom:76px}}
-@media(max-width:370px){footer{padding-left:6px;padding-right:6px;gap:3px}.view-switch button,.mode-switch button{padding-inline:6px}}
-@media(max-height:470px) and (orientation:landscape){#tip{display:none}}
-@media(max-width:520px) and (orientation:portrait){footer{flex-direction:column-reverse;gap:7px}.view-switch button{padding-inline:13px}#tip{bottom:125px}}
+
+/* Phones use a single toolbar. Switching to the camera replaces its actions. */
+.compact-only,.chrome .compact-only { display:none }
+#room.compact {
+  --left:max(16px,env(safe-area-inset-left));
+  --right:max(16px,env(safe-area-inset-right));
+  --top:calc(12px + env(safe-area-inset-top));
+  --bottom:calc(16px + env(safe-area-inset-bottom));
+  -webkit-tap-highlight-color:transparent;
+}
+.compact .wide-only,.compact .guide-keys,.compact .divider,
+.compact .mode-switch,.compact .view-switch,.compact .camera,
+.compact.choosing footer .dock:first-child { display:none }
+.compact .compact-only,.compact.choosing .view-switch { display:flex }
+.compact .chrome { left:var(--left); right:var(--right); gap:6px }
+.compact header { top:var(--top) }
+.compact h1 { white-space:nowrap; font-size:clamp(17px,5vw,21px); gap:7px; letter-spacing:.055em; text-shadow:0 1px 7px #28170d77 }
+.compact .brandmark { width:30px; height:30px }
+.compact .shade.top { height:calc(var(--top) + 108px); background:linear-gradient(#25160991,transparent) }
+.compact .shade.bottom { height:calc(var(--bottom) + 172px); background:linear-gradient(0deg,#30190d99,transparent) }
+.compact .utilities,.compact .dock {
+  padding:0; background:none; box-shadow:none; backdrop-filter:none; pointer-events:none;
+}
+.compact .utilities { gap:6px }
+.compact .chrome button,.compact .close { pointer-events:auto; touch-action:manipulation }
+.compact .utilities button,.compact .close { width:44px; height:44px }
+.compact .utilities .circle { background:#2e1f15a6; box-shadow:inset 0 0 0 1px #fff4e125 }
+.compact .utilities [aria-pressed=true] { background:#fff1d7; color:#a34b17 }
+.compact .utilities .invite { width:auto; padding-inline:13px; font-size:14px; gap:5px; background:#fff1d7 }
+.compact .invite svg { width:18px; height:18px }
+.compact footer {
+  bottom:var(--bottom); margin:auto; max-width:390px; border-radius:27px; padding:7px;
+  background:#fffaf1f5; color:var(--ink); box-shadow:0 6px 28px #2b140e33,inset 0 0 0 1px #fff;
+  pointer-events:auto; transition:opacity .25s;
+}
+.compact footer .dock,.compact .actions { flex:1; gap:2px }
+.compact footer button {
+  width:auto; flex:1; height:58px; border-radius:20px; padding:0; flex-direction:column;
+  gap:4px; font-size:13px; line-height:1.3; font-weight:600;
+}
+.compact footer svg { width:24px; height:24px; stroke-width:1.7 }
+.compact .actions button:hover { background:transparent }
+.compact .actions button:active { background:#f5e7d4 }
+.compact #offer { color:#a64016; background:#fbe4cb }
+.compact #switch-view { flex:0 0 23%; position:relative }
+.compact #switch-view::before {
+  content:""; width:1px; height:28px; position:absolute; left:-4px; background:var(--line);
+}
+.compact.choosing #switch-view { flex-basis:16%; color:var(--accent) }
+.compact .view-switch button { height:46px; border-radius:16px; font-size:14px }
+.compact #tip {
+  position:absolute; left:0; right:0; bottom:calc(100% + 16px); width:auto; transform:none;
+  font-size:14px; line-height:1.55; letter-spacing:.035em; pointer-events:none;
+}
+.compact #tip span:not(:empty) {
+  padding:6px 14px; border-radius:20px; background:#2c1c13a8; text-shadow:none;
+}
+.compact.interacted[data-mode=pet] #tip-text { opacity:0 }
+#room.compact.petting .dock,#room.compact.petting .utilities { opacity:.8 }
+.compact.choosing .view-switch { animation:arrive .18s ease-out }
+@media (max-width:360px) {
+  #room.compact { --left:10px; --right:10px }
+  .compact .utilities { gap:3px }
+  .compact .utilities .invite { padding-inline:9px; font-size:13px }
+  .compact .brandmark { width:26px; height:26px }
+  .compact .view-switch button { font-size:13px }
+}
+
+/* Keep the centre clear even when a phone is held sideways. */
+@media (orientation:landscape) and (max-height:520px) {
+  .compact header.chrome { flex-direction:column; align-items:flex-start; right:auto; gap:14px }
+  .compact .utilities { flex-wrap:wrap; width:94px }
+  .compact .utilities .invite { width:100% }
+  #room.compact footer.chrome { left:auto; top:var(--top); width:66px; height:fit-content; flex-direction:column; padding:6px; gap:2px; animation:none }
+  .compact footer .dock,.compact .actions { flex-direction:column; width:100% }
+  .compact footer button,.compact #switch-view,.compact .view-switch button { flex:none; width:100%; height:clamp(44px,14dvh,56px) }
+  .compact.choosing #switch-view,.compact .view-switch button { flex:none; height:clamp(42px,14dvh,48px) }
+  .compact #switch-view::before { display:none }
+  .compact #tip { position:fixed; bottom:max(6px,env(safe-area-inset-bottom)); font-size:13px; left:110px; right:110px }
+  .compact .shade.bottom { height:80px }
+}
+
+/* Compact sheets use the whole width and leave room for system gestures. */
+.compact dialog,.compact #wishes,.compact #wishes:has(#wish-form:not([hidden])),
+.compact #wishes:has(#wish-board:not([hidden])) {
+  width:min(100%,560px); max-width:100%; max-height:calc(100dvh - var(--top));
+  margin:auto auto 0; padding:14px 18px var(--bottom); border-radius:26px 26px 0 0;
+}
+.compact dialog[open] { animation:sheet-in .24s ease-out }
+@keyframes sheet-in { from { opacity:0; transform:translateY(24px) } }
+.compact .guide-title { gap:8px; position:sticky; z-index:1; top:-14px; background:inherit }
+.compact h2 { font-size:19px }
+.compact .close { flex-shrink:0 }
+.compact .gestures { margin:18px 0; gap:14px }
+.compact .gestures li { grid-template-columns:60px 1fr; line-height:1.6 }
+.compact details { margin:0; border-block:1px solid var(--line) }
+.compact summary { padding-block:13px }
+#guide-tools { gap:10px; margin-top:14px }
+#guide-tools .circle,#guide-tools .repo { flex:1; width:auto; height:44px; background:#f5eadb; font-size:14px }
+#guide-tools .repo svg { fill:#cf762b; color:#cf762b }
+#guide-tools .circle::after { content:attr(aria-label) }
+.compact #wishes { --tile:64px; --gap:0px; --grid-h:220px }
+.compact #wishes[open]:has(#wish-board:not([hidden])) {
+  display:flex; flex-direction:column; height:min(810px,calc(100dvh - var(--top)));
+}
+.compact #wish-board,.compact #wish-results { min-height:0; flex:1 }
+.compact #wish-board { display:flex; flex-direction:column }
+.compact #wish-results { overflow:auto; overscroll-behavior:contain; scrollbar-width:thin }
+.compact #wishes input { font-size:16px }
+.compact .wish-notice { font-size:13px; margin:2px 0 12px; min-height:21px }
+.compact .wish-notice button { white-space:nowrap }
+.compact .wish-tools { gap:8px }
+.compact .wish-search { min-width:0; gap:6px; padding-inline:10px }
+.compact #clear-wish { flex:none; height:40px; width:34px }
+.compact #new-wish { padding-inline:12px; font-size:14px; gap:3px; white-space:nowrap }
+.compact .wish-filters { margin:9px 0; flex-wrap:nowrap; gap:8px }
+.compact #wish-groups { flex-wrap:nowrap; overflow-x:auto; padding-right:18px; scrollbar-width:none; mask-image:linear-gradient(to left,transparent,#000 18px) }
+.compact .wish-filters button { height:40px; padding:0 11px }
+.compact #wish-mine { gap:4px; padding:0 10px; font-size:13px }
+.compact #wish-list,.compact #related-list { grid-template-columns:1fr }
+.compact #wish-results .wish-row { border:0; border-bottom:1px solid var(--line); background:none; border-radius:0; box-shadow:none; padding:0 6px }
+.compact #wish-results .wish-row[aria-pressed=true] { background:#fff0e6; border-radius:14px; border-color:transparent }
+.compact .wish-row .portrait { width:44px }
+.compact .wish-label { gap:1px }
+.compact .wish-label strong { font-size:15px }
+.compact .wish-label small { font-size:12px }
+.compact .wish-paging { margin:0; padding-top:8px; gap:8px; border-top:1px solid var(--line); white-space:nowrap }
+.compact #wish-pages { gap:6px }
+.compact #wish-pages button { width:44px; height:44px }
+.compact .wish-sort select { height:44px; padding-left:0 }
+.compact .wish-fields { grid-template-columns:1fr; gap:10px; margin:14px 0 }
+.compact .wish-fields label { gap:5px }
+.compact #wish-picks { gap:5px }
+.compact #wish-picks button { flex:1; height:40px; padding:0 7px }
+.compact .wish-actions { margin-top:14px }
+.compact #back-wishes { height:44px }
+@media (max-width:410px) {
+  .compact .wish-paging:has(#wish-pages:not([hidden])) #wish-total { position:absolute; clip-path:inset(50%); width:1px; overflow:hidden }
+}
+@media (max-height:480px) {
+  .compact #wishes[open]:has(#wish-board:not([hidden])) { display:block }
+  .compact #wish-results { overflow:visible }
+  .compact .wish-paging { position:sticky; bottom:calc(-1 * var(--bottom)); background:#fffbf5 }
+}

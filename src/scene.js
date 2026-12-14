@@ -124,12 +124,12 @@ export async function mountCatScene(canvas,options={}){
     const tan=Math.tan(T.MathUtils.degToRad(camera.fov/2)),sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
     if(framing==='face'){
       const distance=Math.max(1.05,headWidth*.781/tan,headWidth*.765/(tan*camera.aspect));
-      return clamp(distance*zoomLevel,1.05,9.5);
+      return Math.max(1.05,distance*zoomLevel);
     }
     // Leave room for the front paws above the desktop controls.
     const usableHeight=clamp(1-172/viewH,.74,.817);
     const horizontal=tan*camera.aspect*.865,vertical=tan*usableHeight;
-    if(activeView==='front')return rigProfile.compositionDistance*scale*1.075*Math.max(.817/usableHeight,1.47/camera.aspect)*zoomLevel;
+    if(activeView==='front')return rigProfile.compositionDistance*scale*1.075*Math.max(.817/usableHeight,(camera.aspect<1?1.39:1.47)/camera.aspect)*zoomLevel;
     let distance=1.85;
     viewShift.subVectors(target,overviewTarget);
     // Fit the actual silhouette, including an upright tail. A bounding sphere
@@ -139,7 +139,8 @@ export async function mountCatScene(canvas,options={}){
       const along=x*sy+z*cy,depth=along*cp+y*sp;
       distance=Math.max(distance,depth+Math.abs(x*cy-z*sy)/horizontal,depth+Math.abs(y*cp-along*sp)/vertical);
     }
-    return clamp(distance*zoomLevel,1.45,11);
+    // A portrait viewport can require more than 11 units even before zooming out.
+    return Math.max(distance*zoomLevel,1.45);
   }
   function resize(){
     const rect=canvas.getBoundingClientRect(),nextW=Math.max(2,Math.round(rect.width)),nextH=Math.max(2,Math.round(rect.height));

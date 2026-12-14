@@ -27,7 +27,6 @@
     <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21C9 18.5 2.5 14 2.5 8.6 2.5 3 9.3 1.4 12 6c2.7-4.6 9.5-3 9.5 2.6C21.5 14 15 18.5 12 21Z"/></symbol>
     <symbol id="paw" viewBox="0 0 24 24" fill="currentColor" stroke="none"><ellipse cx="8.6" cy="5.4" rx="2.4" ry="3.3" transform="rotate(-13 8.6 5.4)"/><ellipse cx="15.4" cy="5.4" rx="2.4" ry="3.3" transform="rotate(13 15.4 5.4)"/><ellipse cx="3.8" cy="10.6" rx="2.15" ry="2.9" transform="rotate(-25 3.8 10.6)"/><ellipse cx="20.2" cy="10.6" rx="2.15" ry="2.9" transform="rotate(25 20.2 10.6)"/><path d="M12 10c-3 0-4 2.6-6.2 5.2C3 18.5 5 22.6 9 21.4c2.2-.8 3.8-.8 6 0 4 1.2 6-2.9 3.2-6.2C16 12.6 15 10 12 10Z"/></symbol>
     <symbol id="camera" viewBox="0 0 24 24"><path d="M3.5 7.5h3L8.7 4h6.6l2.2 3.5h3A1.5 1.5 0 0 1 22 9v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a1.5 1.5 0 0 1 1.5-1.5Z"/><circle cx="12" cy="13" r="4"/></symbol>
-    <symbol id="handmark" viewBox="0 0 24 24"><path d="M8.4 13V5.6a1.55 1.55 0 1 0-3.1 0v7l-1.1-1.5c-1.5-1.9-3.7-.2-2.5 1.9L6 19c3.4 5 13.4 3.7 13.4-3.5V8.4a1.6 1.6 0 0 0-3.2 0v2.7m0-2.7V5A1.8 1.8 0 0 0 12.6 5v5m0-5V3.7a2.1 2.1 0 0 0-4.2 0v2"/></symbol>
   </svg>
   <main id="room">
     <div id="surface" tabindex="0" role="region" aria-label="抚摸猫咪，拖动空处或按方向键环看，滚轮缩放。">
@@ -63,7 +62,7 @@
         <span id="tip-text"></span>
         <span id="status" role="status" aria-live="polite"></span>
       </div>
-      <div class="dock view-switch" role="group" aria-label="相机视角">
+      <div class="dock view-switch" id="views" role="group" aria-label="相机视角">
         <svg aria-hidden="true" class="camera"><use href="#camera"/></svg>
         <button data-view="front" aria-pressed="true">全身</button>
         <button data-view="side" aria-pressed="false">侧面</button>
@@ -71,6 +70,7 @@
         <button data-view="overhead" aria-pressed="false">俯视</button>
         <button data-view="face" aria-pressed="false">看脸</button>
       </div>
+      <button id="switch-view" class="compact-only" aria-expanded="false" aria-controls="views"><svg><use href="#camera"/></svg><span>视角</span></button>
     </footer>
     <div id="loading" role="status">
       <svg class="brandmark" aria-hidden="true"><use href="#catmark"/></svg>
@@ -86,11 +86,11 @@
         <button class="circle close" aria-label="关闭说明" autofocus><svg><use href="#closemark"/></svg></button>
       </div>
       <ul class="gestures">
-        <li><b>等她来蹭</b><span>把鼠标停在胡须旁，或点「伸手」。等她凑过来，按住下巴，她会慢慢抬起头。</span></li>
+        <li><b>等她来蹭</b><span><span class="wide-only">把鼠标停在胡须旁，或</span>点「伸手」，等她凑过来。按住下巴，她会慢慢抬起头。</span></li>
         <li><b>顺毛轻挠</b><span>沿着背慢慢滑动，再移到耳根小幅来回挠，看看她的反应。</span></li>
         <li><b>碰碰爪子</b><span>轻点前爪，她会伸爪回应。顺着肩背摸几下，还能看她踩奶。</span></li>
         <li><b>陪她打盹</b><span>点「打盹」让她趴下。想叫醒她，轻唤一声或点点鼻尖。</span></li>
-        <li><b>换个角度</b><span>拖动沙发空处环看，滚轮拉近或拉远。点任意视角，恢复该角度的默认距离。</span></li>
+        <li><b>换个角度</b><span class="wide-only">拖动沙发空处环看，滚轮拉近或拉远。点任意视角，恢复该角度的默认距离。</span><span class="compact-only">双指一起拖动环看，捏合或张开缩放。点「视角」可切换角度或恢复距离。</span></li>
       </ul>
       <div class="guide-keys">
         <span><kbd>N</kbd> 伸手</span><span><kbd>空格</kbd> 轻抚</span><span><kbd>Z</kbd> 打盹</span>
@@ -99,6 +99,7 @@
       <details><summary>模型与素材</summary>
         <div id="credit" class="credit"></div>
       </details>
+      <div id="guide-tools" class="compact-only"></div>
     </dialog>
     <dialog id="wishes" aria-labelledby="wish-heading">
       <div class="guide-title">
@@ -117,7 +118,7 @@
         <div class="wish-tools">
           <div class="wish-search">
             <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.9"/><path d="m16 16 5 5"/></svg>
-            <input id="wish-query" type="search" maxlength="32" aria-label="搜索动物、品种或昵称" placeholder="搜动物、品种或昵称，试试「二哈」" autocomplete="off">
+            <input id="wish-query" type="search" maxlength="32" aria-label="搜索动物、品种或昵称" placeholder="搜动物或品种" autocomplete="off">
             <button id="clear-wish" class="circle" aria-label="清空搜索" hidden><svg><use href="#closemark"/></svg></button>
           </div>
           <button class="submit" id="new-wish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>自己许愿</button>
@@ -126,6 +127,7 @@
           <div id="wish-groups"></div>
           <button id="wish-mine" aria-pressed="false"><svg aria-hidden="true"><use href="#heart"/></svg>我投的<span id="wish-count">0</span></button>
         </div>
+        <div id="wish-results">
         <div id="wish-list" role="group" aria-label="动物和品种"></div>
         <section id="wish-related" hidden aria-labelledby="related-title">
           <div>
@@ -139,6 +141,7 @@
           <h3></h3>
           <p></p>
           <button class="submit"></button>
+        </div>
         </div>
         <div class="wish-paging">
           <span id="wish-total" aria-live="polite"></span>

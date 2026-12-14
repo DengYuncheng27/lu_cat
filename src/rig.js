@@ -172,8 +172,8 @@ export function createRig(model,clips,profile,onReaction=()=>{}){
     if(down){
       poses.clear();kneadAt=-7;comfort=0;chinUntil=-5;
       pats.L.at=pats.R.at=-8;
-      onReaction('她把下巴搁到前爪上，慢慢睡着了');
-    }else onReaction('她听见动静，慢慢抬起头');
+      onReaction('她把下巴搁到前爪上，慢慢睡着了','action');
+    }else onReaction('她听见动静，慢慢抬起头','action');
     return true;
   }
   function pet(hit,s={}){
@@ -211,7 +211,7 @@ export function createRig(model,clips,profile,onReaction=()=>{}){
       const repeatRub=ear&&part===lastPart&&gap<.22&&gesture==='scratch';
       const gain=repeatRub?.39:gesture==='hold'?.57:gesture==='scratch'?1:gesture==='stroke'?.82:1;
       poses.set(part,{start:time,duration,gain});
-      if(!asleep&&(part!==lastPart||gap>.65||gesture==='press'))onReaction(partText[part]||'');
+      if(!asleep&&(part!==lastPart||gap>.65||gesture==='press'))onReaction(partText[part]||'','part');
     }
     if(!asleep&&['chin','head','body','earL','earR'].includes(part)){
       lastStroke=time;
@@ -221,9 +221,10 @@ export function createRig(model,clips,profile,onReaction=()=>{}){
   }
   function release(){lastGesture=null;hoverPaw='';fur?.release()}
   function call(){
-    if(asleep)setPose('idle');
+    const waking=asleep;
+    if(waking)setPose('idle');
     callAt=time;
-    if(nap<.15)onReaction('她转了转耳朵，抬头望过来');
+    if(!waking&&nap<.15)onReaction('她转了转耳朵，抬头望过来','action');
   }
   function offerHand(near,sample,camera){
     watch.sample(sample,camera,time);
