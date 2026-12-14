@@ -5,6 +5,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {once} from 'node:events';
 import {createApp,openWishes} from '../server.mjs';
+import {categories,existingWish,groupOf,initialFields,matches,nameOf} from '../src/wish-catalog.js';
+import {portrait} from '../src/wish-art.js';
 
 async function site(t,path=':memory:'){
   const db=openWishes(path),server=createApp(db);
@@ -59,18 +61,18 @@ test('voting is idempotent, per browser, reversible, and survives a restart',asy
 test('a nomination is private until reviewed, and equivalent submissions merge',async t=>{
   const {db,visit,request}=await site(t);
   const a=await visit(),b=await visit();
-  const nomination={animal:'  狗狗 ',breed:'金毛'};
+  const nomination={animal:'  狗狗 ',breed:'喜乐蒂'};
   const {id,wishes}=await request(a,nomination);
   assert.ok(wishes.some(row=>row.id===id&&row.pending));
   assert.ok(!(await request(b)).wishes.some(row=>row.id===id));
   await request(b,{id,active:true},404);
-  const duplicate=await request(a,{animal:'狗',breed:'金毛'});
+  const duplicate=await request(a,{animal:'狗',breed:'喜乐蒂'});
   assert.equal(duplicate.id,id);
   assert.equal(duplicate.changed,false);
   db.prepare("UPDATE wishes SET state='public' WHERE id=?").run(id);
   assert.ok((await request(b)).wishes.some(row=>row.id===id&&!row.pending&&!row.voted));
   assert.equal((await request(b,nomination)).wishes[0].votes,2);
-  const extra=await request(a,{animal:'羊驼'});
+  const extra=await request(a,{animal:'斑马'});
   assert.ok(!(await request(a,{id:extra.id,active:false})).wishes.some(row=>row.id===extra.id));
 });
 
@@ -84,7 +86,63 @@ test('invalid submissions, cross-site writes and excessive nominations are rejec
   for(const data of [null,{},[],{id:1,active:1},{animal:'  '},{animal:'猫',breed:'<img>'},
     {animal:'dog',breed:'1234567890'},{animal:'https://example.org'},{animal:'兔'.repeat(13)}])
     await request(key,data,400);
-  for(const animal of ['企鹅','兔狲','仓鼠','狐狸','羊驼'])await request(key,{animal});
-  await request(key,{animal:'海豹'},429);
+  for(const animal of ['袋鼠','考拉','水牛','斑马','河马'])await request(key,{animal});
+  assert.equal((await request(key,{animal:'考拉'})).changed,false);
+  await request(key,{animal:'獾'},429);
   assert.equal((await request(key,vote)).changed,true);
+});
+
+test('all presets have a portrait, a category and zero initial votes',async t=>{
+  const {request,visit}=await site(t);
+  const {wishes}=await request(await visit());
+  assert.equal(wishes.length,64);
+  assert.deepEqual(wishes.slice(0,6).map(nameOf),['萨摩耶','布偶猫','垂耳兔','柴犬','水豚','小熊猫']);
+  assert.deepEqual(categories.map(c=>wishes.filter(w=>matches(w,c,'')).length),[16,16,8,8,8,8]);
+  for(const w of wishes){
+    assert.ok(!w.pending&&!w.voted&&!w.votes);
+    assert.ok(portrait(w).line,nameOf(w));
+    assert.ok(matches(w,groupOf(w),nameOf(w)));
+    assert.equal(existingWish(wishes,w.animal,w.breed)?.id,w.id);
+    for(const alias of w.aliases.split(' '))assert.equal(existingWish(wishes,alias,'')?.id,w.id,alias);
+  }
+  assert.equal(wishes.filter(w=>matches(w,'全部','猫')).length,16);
+  assert.deepEqual(wishes.filter(w=>matches(w,'全部',' 二哈 '.trim())).map(nameOf),['哈士奇']);
+  assert.deepEqual(wishes.filter(w=>matches(w,'全部','ＭＡＩＮＥ COON')).map(nameOf),['缅因猫']);
+  assert.deepEqual(initialFields('曼基康猫','全部'),{animal:'猫',breed:'曼基康猫'});
+  assert.deepEqual(initialFields('狗狗 喜乐蒂','全部'),{animal:'狗',breed:'喜乐蒂'});
+  assert.deepEqual(initialFields('刺豚','全部'),{animal:'刺豚',breed:''});
+});
+
+test('submitting a common nickname votes for the existing candidate',async t=>{
+  const {request,visit}=await site(t);
+  const key=await visit();
+  const {wishes,id}=await request(key,{animal:'边牧'});
+  const existing=existingWish(wishes,'狗狗','边境牧羊犬');
+  assert.equal(existing.id,id);
+  assert.equal(existing.pending,false);
+  assert.equal(existing.votes,1);
+  assert.equal((await request(key,{animal:'狗狗',breed:'边牧'})).changed,false);
+  assert.equal((await request(key,{animal:'狗',breed:'Border Collie'})).id,id);
+  assert.equal((await request(key,{animal:'猫',breed:'边牧'})).wishes.find(w=>w.pending).animal,'猫');
+});
+
+test('upgrading a six-candidate board preserves votes, hidden entries and pending reviews',async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'mimi-')),path=join(dir,'upgrade.sqlite');
+  const first=await site(t,path);
+  const key=await first.visit();
+  first.db.exec("DELETE FROM wishes WHERE id>6; UPDATE wishes SET state='hidden' WHERE id=3");
+  await first.request(key,{id:1,active:true});
+  const old=await first.request(key,{animal:'狗',breed:'哈士奇'});
+  await first.close();
+  const second=await site(t,path);
+  const {wishes}=await second.request(key);
+  assert.equal(wishes.find(w=>w.id===1).votes,1);
+  assert.ok(!wishes.some(w=>w.id===3));
+  const pending=wishes.find(w=>w.id===old.id);
+  assert.equal(pending.pending,true);
+  assert.equal(matches(pending,'全部',''),false);
+  assert.equal(matches(pending,'我的',''),true);
+  assert.ok(!(await second.request(await second.visit())).wishes.some(w=>w.id===pending.id));
+  await second.close();
+  rmSync(dir,{recursive:true});
 });

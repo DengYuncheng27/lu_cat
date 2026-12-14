@@ -105,18 +105,72 @@
         <h2 id="wish-heading">下一只，想摸谁？</h2>
         <button class="circle close" aria-label="关闭许愿池" autofocus><svg><use href="#closemark"/></svg></button>
       </div>
-      <p class="intro">点爱心投票，可以多选。再点一次就能取消。</p>
-      <div id="wish-list" aria-label="动物和品种"></div>
-      <p id="wish-message" role="status"></p>
-      <button id="retry-wishes" hidden>重新加载</button>
-      <form id="wish-form" hidden>
-        <div class="form-heading">还有别的愿望？</div>
-        <div class="wish-fields">
-          <label>动物<input name="animal" required maxlength="12" autocomplete="off" placeholder="比如，狗"></label>
-          <label>品种（选填）<input name="breed" maxlength="20" autocomplete="off" placeholder="比如，金毛"></label>
-          <button class="submit" type="submit">许愿</button>
+      <div class="wish-notice" role="status">
+        <p id="wish-message">喜欢几只就投几只，再点一次就能撤回。</p>
+        <button id="undo-wish" hidden>撤销</button>
+        <button id="retry-wishes" hidden>重新加载</button>
+      </div>
+      <div id="wish-loading" aria-hidden="true" hidden><svg><use href="#paw"/></svg></div>
+
+      <div id="wish-board" hidden>
+        <div class="wish-tools">
+          <div class="wish-search">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.9"/><path d="m16 16 5 5"/></svg>
+            <input id="wish-query" type="search" maxlength="32" aria-label="搜索动物、品种或昵称" placeholder="搜动物、品种或昵称，试试「二哈」" autocomplete="off">
+            <button id="clear-wish" class="circle" aria-label="清空搜索" hidden><svg><use href="#closemark"/></svg></button>
+          </div>
+          <button class="submit" id="new-wish"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg>自己许愿</button>
         </div>
-        <p class="note">新愿望由作者确认后公开。只填动物和品种，请勿留下联系方式。</p>
+        <div class="wish-filters" role="group" aria-label="按动物筛选">
+          <div id="wish-groups"></div>
+          <button id="wish-mine" aria-pressed="false"><svg aria-hidden="true"><use href="#heart"/></svg>我投的<span id="wish-count">0</span></button>
+        </div>
+        <div id="wish-list" role="group" aria-label="动物和品种"></div>
+        <section id="wish-related" hidden aria-labelledby="related-title">
+          <div>
+            <h3 id="related-title"></h3>
+            <button id="wish-more"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 10a8.3 8.3 0 0 0-14-4L3.5 9M4 14a8.3 8.3 0 0 0 14 4l2.5-3M3.5 4v5h5M20.5 20v-5h-5"/></svg>换一批</button>
+          </div>
+          <div id="related-list"></div>
+        </section>
+        <div id="wish-empty" hidden>
+          <div class="empty-mark" aria-hidden="true"><svg><use href="#paw"/></svg></div>
+          <h3></h3>
+          <p></p>
+          <button class="submit"></button>
+        </div>
+        <div class="wish-paging">
+          <span id="wish-total" aria-live="polite"></span>
+          <label class="wish-sort">
+            <select id="wish-order" aria-label="排列方式">
+              <option value="votes">人气优先</option>
+              <option value="recent">最新加入</option>
+              <option value="shuffle">随机看看</option>
+            </select>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>
+          </label>
+          <div id="wish-pages">
+            <button id="wish-prev" aria-label="上一页" title="上一页（←）"><svg viewBox="0 0 24 24"><path d="m14.5 5-7 7 7 7"/></svg></button>
+            <span aria-live="polite"></span>
+            <button id="wish-next" aria-label="下一页" title="下一页（→）"><svg viewBox="0 0 24 24"><path d="m9.5 5 7 7-7 7"/></svg></button>
+          </div>
+        </div>
+      </div>
+
+      <form id="wish-form" hidden>
+        <div class="wish-fields">
+          <label>动物<input name="animal" required maxlength="12" autocomplete="off" placeholder="比如，猫"></label>
+          <label>品种或花色（选填）<input name="breed" maxlength="20" autocomplete="off" placeholder="比如，长毛橘猫"></label>
+        </div>
+        <div id="wish-picks" role="group" aria-label="常见动物">
+          <button type="button">猫</button><button type="button">狗</button><button type="button">兔子</button><button type="button">仓鼠</button><button type="button">鹦鹉</button>
+        </div>
+        <div id="wish-preview"></div>
+        <p class="note">新愿望会先放进「我投的」，作者确认后大家就能投票了。请别留下个人信息。</p>
+        <div class="wish-actions">
+          <button id="back-wishes" type="button">返回许愿池</button>
+          <button class="submit" type="submit">提交愿望</button>
+        </div>
       </form>
     </dialog>
   </main>

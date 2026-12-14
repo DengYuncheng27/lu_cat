@@ -7,10 +7,67 @@ import {fileURLToPath} from 'node:url';
 
 const production=process.env.NODE_ENV==='production';
 const cookie=production?'__Host-mimi':'mimi-local';
+// The first six pairs keep their original names and IDs. Never reset votes or review state.
 const candidates=[
-  ['狗','萨摩耶'],['猫','布偶猫'],['兔子','垂耳兔'],
-  ['狗','柴犬'],['水豚',''],['小熊猫','']
+  ['狗','萨摩耶','萨摩 微笑天使 samoyed'],['猫','布偶猫','布偶 仙女猫 ragdoll'],
+  ['兔子','垂耳兔','荷兰垂耳兔'],['狗','柴犬','柴柴 阿柴 shiba'],
+  ['水豚','','卡皮巴拉 capybara'],['小熊猫','','红熊猫 redpanda'],
+  ['鹦鹉','玄凤鹦鹉','玄凤 鸡尾鹦鹉'],['海獭','','seaotter'],
+
+  ['猫','奶牛猫','黑白猫 芝麻'],['狗','柯基','柯基犬 威尔士柯基犬 corgi'],
+  ['猫','缅因猫','缅因 缅因库恩猫 mainecoon'],['仓鼠','金丝熊','黄金仓鼠 金色仓鼠'],
+  ['狗','金毛','金毛犬 金毛寻回犬 goldenretriever'],['狐狸','赤狐','红狐狸 火狐 fox'],
+  ['长尾山雀','银喉长尾山雀','肥啾 雪团子'],['海豹','','seal'],
+
+  ['猫','狸花猫','狸花'],['狗','哈士奇','二哈 西伯利亚雪橇犬 husky'],
+  ['龙猫','','毛丝鼠 栗鼠'],['猫','英国短毛猫','英短 英短蓝猫'],
+  ['狗','边境牧羊犬','边牧 bordercollie'],['大熊猫','','熊猫 国宝 panda'],
+  ['鹦鹉','虎皮鹦鹉','虎皮 虎皮鹦哥'],['水獭','','otter'],
+
+  ['猫','三花猫','三花 花猫'],['狗','博美','博美犬 pomeranian'],
+  ['兔子','侏儒兔','荷兰侏儒兔'],['狗','拉布拉多','拉拉 拉布拉多犬 labrador'],
+  ['猫','暹罗猫','暹罗 挖煤猫 siamese'],['羊驼','','alpaca'],
+  ['企鹅','','小企鹅 penguin'],['白鲸','','beluga'],
+
+  ['狗','比熊','比熊犬'],['猫','美国短毛猫','美短 美短虎斑 虎斑猫'],
+  ['豚鼠','','天竺鼠 荷兰猪'],['猫','金渐层','英短金渐层'],
+  ['狗','中华田园犬','田园犬 土狗 小土狗'],['浣熊','','小浣熊 干脆面'],
+  ['猫头鹰','','鸮 owl'],['海龟','','小海龟 turtle'],
+
+  ['猫','挪威森林猫','挪森 森林猫'],['狗','贵宾犬','泰迪 泰迪犬 贵宾 poodle'],
+  ['仓鼠','三线仓鼠','三线 加卡利亚仓鼠'],['猫','黑猫','玄猫 小黑猫'],
+  ['狗','阿拉斯加','阿拉 阿拉斯加雪橇犬'],['雪豹','','snowleopard'],
+  ['鸭子','柯尔鸭','科尔鸭'],['海豚','','dolphin'],
+
+  ['狗','西高地白梗','西高地 西高地犬'],['猫','波斯猫','波斯 persian'],
+  ['刺猬','','小刺猬 hedgehog'],['猫','银渐层','英短银渐层'],
+  ['狗','腊肠犬','腊肠 dachshund'],['兔狲','','帕拉斯猫'],
+  ['鹦鹉','牡丹鹦鹉','牡丹 爱情鸟 情侣鹦鹉'],['蝾螈','六角恐龙','美西螈 墨西哥钝口螈 axolotl'],
+
+  ['猫','白猫','小白猫 大白猫'],['狗','德国牧羊犬','德牧 黑背 德国黑背'],
+  ['蜜袋鼯','','小蜜 sugar-glider'],['猫','玳瑁猫','玳瑁'],
+  ['狗','伯恩山犬','伯恩山'],['梅花鹿','','小鹿 鹿'],
+  ['文鸟','','白文鸟 灰文鸟'],['猫','狮子猫','山东狮子猫 临清狮子猫']
 ];
+const animalNames=new Map([
+  ['猫咪','猫'],['猫猫','猫'],['喵星人','猫'],['狗狗','狗'],['狗子','狗'],['狗儿','狗'],
+  ['汪星人','狗'],['兔','兔子'],['兔兔','兔子'],['小兔子','兔子'],['小仓鼠','仓鼠']
+]);
+const profileKey=(animal,breed)=>animal+'/'+breed;
+const aliases=new Map(candidates.map(([a,b,names])=>[profileKey(a,b),names]));
+const candidateNames=new Map();
+for(const [animal,breed,names] of candidates){
+  for(const name of [breed||animal,...names.split(' ')]){
+    candidateNames.set(name.toLowerCase(),{animal,breed});
+  }
+}
+function nomination(data){
+  const raw=label(data.animal,12,true),animal=animalNames.get(raw)??raw;
+  const breed=label(data.breed??'',20,false);
+  const match=candidateNames.get((breed||animal).replaceAll(' ','').toLowerCase());
+  if(match&&(!breed||match.animal===animal))return match;
+  return {animal,breed};
+}
 function fail(status,message){throw Object.assign(new Error(message),{status})}
 
 export function openWishes(path){
@@ -26,7 +83,11 @@ export function openWishes(path){
     'CREATE INDEX IF NOT EXISTS mine ON votes(voter);'
   );
   const seed=db.prepare("INSERT OR IGNORE INTO wishes(animal,breed,state) VALUES (?,?,'public')");
-  for(const row of candidates)seed.run(...row);
+  db.exec('BEGIN IMMEDIATE');
+  try{
+    for(const [animal,breed] of candidates)seed.run(animal,breed);
+    db.exec('COMMIT');
+  }catch(error){db.exec('ROLLBACK');throw error}
   return db;
 }
 
@@ -35,7 +96,10 @@ const rank=where=>"SELECT w.id,w.animal,w.breed,w.state,count(v.voter) AS votes 
 function board(db,voter){
   const mine=new Set(db.prepare('SELECT wish FROM votes WHERE voter=?').all(voter).map(row=>row.wish));
   return db.prepare(rank("WHERE w.state='public' OR (w.state='pending' AND w.id IN (SELECT wish FROM votes WHERE voter=?))")).all(voter)
-    .map(({id,animal,breed,state,votes})=>({id,animal,breed,pending:state==='pending',voted:mine.has(id),votes}));
+    .map(({id,animal,breed,state,votes})=>({
+      id,animal,breed,aliases:aliases.get(profileKey(animal,breed))??'',
+      pending:state==='pending',voted:mine.has(id),votes
+    }));
 }
 
 function label(value,max,required){
@@ -53,12 +117,12 @@ function change(db,voter,data){
     if(!Number.isSafeInteger(data.id)||typeof data.active!=='boolean')fail(400,'请选择一个愿望。');
     wish=db.prepare("SELECT id,state FROM wishes WHERE id=? AND (state='public' OR (state='pending' AND EXISTS (SELECT 1 FROM votes WHERE wish=wishes.id AND voter=?)))").get(data.id,voter);
   }else{
-    const animal=label(data.animal,12,true).replace(/^猫咪$/,'猫').replace(/^狗狗$/,'狗');
-    const breed=label(data.breed??'',20,false);
+    const {animal,breed}=nomination(data);
     wish=db.prepare('SELECT id,state FROM wishes WHERE animal=? AND breed=?').get(animal,breed);
     if(!wish||wish.state==='pending'){
       const {n}=db.prepare("SELECT count(*) AS n FROM votes v JOIN wishes w ON v.wish=w.id WHERE v.voter=? AND w.state='pending'").get(voter);
-      if(n>=5)fail(429,'还有 5 个愿望在等确认，先给喜欢的动物投票吧。');
+      if(n>=5&&(!wish||!db.prepare('SELECT 1 FROM votes WHERE wish=? AND voter=?').get(wish.id,voter)))
+        fail(429,'还有 5 个愿望在等确认，先给喜欢的动物投票吧。');
       if(!wish){
         const {lastInsertRowid:id}=db.prepare('INSERT INTO wishes(animal,breed) VALUES (?,?)').run(animal,breed);
         wish={id,state:'pending'};
