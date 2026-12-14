@@ -17,6 +17,10 @@
 
 ## 本地运行
 
+克隆仓库就能和奶牛猫「芝麻」玩。她的白手套、花纹、铃铛和骨架都由 [Three.js 代码](src/demo-cat.js) 生成。和网页版的「午后」一样，她会蹭手、打盹，也能从五个角度观察。你可以改改她的花纹，或给她换一条项圈。
+
+![本地示例猫芝麻，戴着红项圈和小铃铛](docs/sesame.jpg)
+
 使用 Node.js 22.13 或更新的 LTS 版本，以及支持 WebGL 2 的桌面浏览器。
 
 ```sh
@@ -27,11 +31,11 @@ npm start
 
 打开 [本地页面](http://127.0.0.1:18782/)。修改前端后重新执行 `npm run build` 并刷新。运行 `npm test` 可检查许愿、撤回、数据持久化和可见范围。
 
-- 前端用 Three.js 渲染。原始模型和贴图位于 `dist/media/`，构建只更新 `dist/` 中的 HTML、CSS 和 JavaScript。
+- 前端用 Three.js 渲染。正式站的橘猫模型单独维护，仓库不包含该模型，本地示例也不会从线上下载它。构建时保留 `dist/media/` 里的手部图片和环境贴图，只更新 HTML、CSS 和 JavaScript。
 - 许愿池使用 Node.js 和 SQLite。投票通过同站 Cookie 中的随机值识别浏览器，数据库保存其摘要、愿望和投票关系。清除 Cookie 或换浏览器会产生新身份。
 - 本地数据库默认位于 `output/wishes.sqlite`。可通过 `STATE_DIRECTORY` 指定数据目录。使用 `node server.mjs list` 查看愿望，`node server.mjs publish ID` 确认公开，`node server.mjs hide ID` 隐藏。
 - 生产模式下由 Web 服务器提供静态文件并转发 `/api/wishes`。管理命令只在服务器本地运行。
 
 ## 素材
 
-橘猫「午后」的网格、骨架、毛发与动作使用 Blender 制作。毛色与虹膜使用生成图作为材质参考。环境光和沙发布料来自 [Poly Haven](https://polyhaven.com/a/lythwood_lounge)。
+网页版橘猫「午后」的网格、骨架、毛发与动作使用 Blender 制作。毛色与虹膜使用生成图作为材质参考。环境光和沙发布料来自 [Poly Haven](https://polyhaven.com/a/lythwood_lounge)。

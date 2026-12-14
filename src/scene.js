@@ -1,5 +1,6 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
+import {createDemoCat} from './demo-cat.js';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {furnish} from './room.js';
@@ -47,7 +48,7 @@ export async function mountCatScene(canvas,options={}){
   sun.shadow.mapSize.set(1024,1024);Object.assign(sun.shadow.camera,{left:-2.4,right:2.4,top:2.4,bottom:-2.4,near:.55,far:11});
   sun.shadow.bias=-.00024;sun.shadow.normalBias=.0015;sun.shadow.radius=5;sun.shadow.blurSamples=7;
   const rim=new T.DirectionalLight(0xfff3e5,.68);rim.position.set(2.0,2.8,-3.0);scene.add(rim);
-  const gltf=await new GLTFLoader().loadAsync(modelUrl,options.onModelProgress);
+  const gltf=__DEMO_CAT__?createDemoCat():await new GLTFLoader().loadAsync(modelUrl,options.onModelProgress);
   const model=gltf.scene,unit=new T.Group();scene.add(unit);unit.add(model);
   model.traverse(o=>{if(o.userData?.rigProfile)rigProfile={...o.userData.rigProfile,...rigProfile}});
   model.traverse(o=>{
@@ -72,7 +73,7 @@ export async function mountCatScene(canvas,options={}){
   const target=overviewTarget.clone(),desiredTarget=target.clone();
   // Looking across the curled tail, the silhouette is offset from the
   // bounding-box centre. Keep a little open space in front of the nose.
-  const profileTarget=model.localToWorld(new T.Vector3(.117,.111,-.070));
+  const profileTarget=model.localToWorld(new T.Vector3(...(rigProfile.sideFocus??[.117,.111,-.070])));
   const viewShift=new T.Vector3();
   const anchors={};
   for(const [key,xyz] of Object.entries(rigProfile.targets||{})){

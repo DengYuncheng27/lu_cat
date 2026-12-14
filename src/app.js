@@ -209,7 +209,6 @@ document.addEventListener('keydown',e=>{
 },true);
 window.addEventListener('blur',resetInput);
 new ResizeObserver(()=>scene?.resize()).observe(surface);
-$('download-model').href=assets.cat;
 for(const entry of modelCredit){
   if(typeof entry==='string')$('credit').append(document.createTextNode(entry));
   else{const a=document.createElement('a');a.href=entry.url;a.textContent=entry.label;a.target='_blank';a.rel='noopener';$('credit').append(a)}
