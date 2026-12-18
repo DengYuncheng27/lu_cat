@@ -1,5 +1,4 @@
 import {mountCatScene} from './scene.js';
-import {mountLightScene} from './light-scene.js';
 import {attachPetting} from './hand.js';
 import {createDemoHand} from './demo-hand.js';
 import {assets} from './assets.js';
@@ -28,7 +27,7 @@ const reactions=createReactions(text=>{
   if(text)room.classList.add('interacted');
 });
 function hint(){
-  $('tip-text').textContent=mode==='orbit'?(room.dataset.scene==='light'?'拖动切换视角 · 滚轮缩放':'拖动环看 · 滚轮缩放'):
+  $('tip-text').textContent=mode==='orbit'?'拖动环看 · 滚轮缩放':
     scene?.getPose().asleep?'轻唤一声，或点点鼻尖叫醒她':
     compact.matches?'单指抚摸 · 双指环看或缩放':
     scene?.getView()==='rear'?'顺着后背摸摸她，试试碰一下尾尖':
@@ -65,7 +64,7 @@ function setView(view){
     viewToggle.focus({preventScroll:true});
   }
   resetInput();reactions.clear();
-  scene.setView(view,reduced.matches);
+  scene.setView(view,reduced.matches);selectedView(view);
 }
 function callCat(){
   if(!scene)return;
@@ -76,7 +75,7 @@ function offer(){
   setMode('pet');
   if(scene.getPose().asleep)scene.call();
   if(['rear','overhead','free'].includes(scene.getView())){
-    scene.setView('front',true);
+    scene.setView('front',true);selectedView('front');
   }
   surface.focus({preventScroll:true});
   pet.startGesture(true);
@@ -91,7 +90,9 @@ function movePair(){
   pairFrame=0;
   const next=fingerPair(),dx=next.x-pair.x,dy=next.y-pair.y;
   if(Math.hypot(dx,dy)>1.5){
+    const wasPreset=scene.getView()!=='free';
     scene.orbit(dx,dy);
+    if(wasPreset)selectedView(null);
     pair.x=next.x;pair.y=next.y;
   }
   if(Math.abs(next.d-pair.d)>1.5){
@@ -148,7 +149,7 @@ surface.addEventListener('pointermove',e=>{
   if(cameraPointer!==e.pointerId || !dragStart)return;
   const dx=e.clientX-dragStart.x,dy=e.clientY-dragStart.y;
   if(Math.abs(dx)+Math.abs(dy)>1)dragStart.moved=true;
-  if(dx||dy)scene.orbit(dx,dy);
+  if(dx||dy){scene.orbit(dx,dy);selectedView(null)}
   dragStart.x=e.clientX;dragStart.y=e.clientY;
 },true);
 for(const event of ['pointercancel','pointerup'])surface.addEventListener(event,stopCameraPointer,true);
@@ -156,7 +157,7 @@ surface.addEventListener('contextmenu',e=>e.preventDefault());
 surface.addEventListener('wheel',e=>{if(scene){e.preventDefault();scene.zoom(e.deltaY*(e.deltaMode===1?16:1));pet.followView()}},{passive:false});
 const pet=attachPetting({
   surface,
-  onHand:state=>scene?.setHand?.(state),
+  onHand:__DEMO_CAT__?createDemoHand(surface,$('hand'),assets,()=>scene?.handSpan()||0):state=>scene?.setHand(state),
   soundEnabled:sound,reducedMotion:()=>reduced.matches,
   canPet:()=>!!scene && mode==='pet' && cameraPointer===null && !modalOpen(),
   renderer:{mapPoint(cx,cy){
@@ -265,7 +266,7 @@ document.addEventListener('keydown',e=>{
   const b=viewButtons[Number(e.key)-1];
   if(/^[1-5]$/.test(e.key)&&b){e.preventDefault();setView(b.dataset.view);return}
   const d={ArrowLeft:[45,0],ArrowRight:[-45,0],ArrowUp:[0,-35],ArrowDown:[0,35]}[e.key];
-  if(d){e.preventDefault();pet.reset();scene.orbit(...d)}
+  if(d){e.preventDefault();pet.reset();scene.orbit(...d);selectedView(null)}
   // Preserve Space as the native activation key on focused buttons.
   if(mode==='pet'&&!e.repeat&&e.code==='Space'&&e.target===document.body){
     e.preventDefault();surface.focus({preventScroll:true});
@@ -279,10 +280,6 @@ for(const entry of modelCredit){
   else{const a=document.createElement('a');a.href=entry.url;a.textContent=entry.label;a.target='_blank';a.rel='noopener';$('credit').append(a)}
 }
 soundLabel();setMode('pet');
-function onReaction(text,kind){
-  if(kind==='action')syncNap();
-  reactions.react(text,kind);
-}
 async function loadCat(){
   const loading=$('loading'),progress=$('progress'),label=$('load-text');
   const controls=[surface,...document.querySelectorAll('.chrome')];
@@ -290,47 +287,28 @@ async function loadCat(){
   $('loading').hidden=false;$('retry').hidden=true;
   try{
     scene=await mountCatScene(canvas,{modelUrl:assets.cat,handUrl:assets.touch,rigProfile:modelProfile,isPaused:modalOpen,
-      onReaction,onCameraChange:selectedView,
       environmentUrl:assets.room,environmentType:'hdr',fabricUrl:assets.fabric,fabricNormalUrl:assets.fabricNormal,
       onModelProgress({loaded,total}){
-        if(progress.hidden)return;
         const bytes=Number(loading.dataset.bytes)||total;
         if(!bytes)return;
         const pct=Math.min(100,Math.floor(loaded/bytes*100));
         if(progress.hasAttribute('value')&&progress.value===pct)return;
         progress.value=pct;
         label.textContent=pct===100?'午后正在伸懒腰…':'正在载入橘猫 · '+pct+'%';
+      },
+      onReaction:(text,kind)=>{
+        if(kind==='action')syncNap();
+        reactions.react(text,kind);
       }});
+    scene.resize();scene.setView('front',true);selectedView('front');
+    room.dataset.scene='cat3d';room.classList.add('ready');$('loading').hidden=true;
+    for(const control of controls)control.inert=false;
   }catch(error){
-    console.warn('3D scene unavailable',error);
-  }
-  if(!scene){
-    // A canvas already bound to WebGL cannot also acquire a 2D context.
-    const flat=canvas.cloneNode(false);
-    flat.removeAttribute('data-engine');canvas.replaceWith(flat);
+    console.error('Cat scene could not start',error);
     progress.hidden=true;
-    label.textContent='正在布置客厅…';
-    try{
-      scene=await mountLightScene(flat,assets,{onReaction,onCameraChange:selectedView,reduced});
-    }catch(error){
-      console.error('Cat pictures unavailable',error);
-      label.textContent='猫咪暂时没能加载，你可以先去许愿池。';
-      $('retry').hidden=false;
-      loading.append($('wish'));
-      return;
-    }
-    room.dataset.scene='light';
-    $('light-guide').hidden=false;$('live-guide').hidden=true;
-    selectedView('front');
-  }else{
-    room.dataset.scene='cat3d';
-    scene.resize();scene.setView('front',true);
+    label.textContent=/webgl|context/i.test(String(error))?'请开启浏览器的图形加速，再重新载入。':'猫咪没能加载，请检查网络后重试。';
+    $('retry').hidden=false;
   }
-  if(__DEMO_CAT__||room.dataset.scene==='light'){
-    scene.setHand=createDemoHand(surface,$('hand'),assets,()=>scene.handSpan());
-  }
-  room.classList.add('ready');loading.hidden=true;
-  for(const control of controls)control.inert=false;
 }
 $('retry').onclick=()=>location.reload();
 loadCat();

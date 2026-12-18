@@ -39,26 +39,12 @@ function mobileTextures(parser){
   return plugin;
 }
 
-// Request the actual drawing context before Three starts loading either model.
-// Some drivers reject multisampling or the high-performance GPU preference.
-export function sceneContext(canvas){
-  for(const attributes of [{antialias:true,powerPreference:'high-performance'},{}]){
-    try{
-      const gl=canvas.getContext('webgl2',attributes);
-      if(gl&&!gl.isContextLost())return gl;
-    }catch{/* Browser settings can block context creation entirely. */}
-  }
-  return null;
-}
-
 export async function mountCatScene(canvas,options={}){
-  const context=sceneContext(canvas);
-  if(!context)return null;
   const {modelUrl,onReaction=()=>{},onCameraChange=()=>{}}=options;
   let rigProfile=options.rigProfile||{};
   const mobile=matchMedia('(pointer: coarse)').matches;
   const budget=mobile?mobileBudget():null;
-  const renderer=new T.WebGLRenderer({canvas,context});
+  const renderer=new T.WebGLRenderer({canvas,antialias:true,alpha:false,powerPreference:'high-performance'});
   renderer.outputColorSpace=T.SRGBColorSpace;
   renderer.toneMapping=T.ACESFilmicToneMapping;renderer.toneMappingExposure=1.02;
   renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.VSMShadowMap;
@@ -329,6 +315,5 @@ export async function mountCatScene(canvas,options={}){
     handSpan:()=>viewH*scale*.089/(2*radius*Math.tan(T.MathUtils.degToRad(camera.fov/2))),
     probeHand:handZone.probe,handRestPoint:handZone.restPoint,offerHand:(near,sample)=>rig.offerHand(near,sample,camera),clearHand,getNuzzle:()=>({...rig.nuzzle}),
     getView:()=>activeView,getCamera:()=>({yaw,pitch,radius}),getPose:()=>({...rig.motor,...rig.state})};
-  if(context.isContextLost()){dispose();return null}
   options.onReady?.(api);return api;
 }
