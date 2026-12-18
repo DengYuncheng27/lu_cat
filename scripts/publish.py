@@ -28,8 +28,10 @@ for model in models:
     if not (root / model).is_file():
         raise SystemExit(f"Missing local {model}. The demo cannot replace the live character.")
 assets = git("ls-files", "dist/media").splitlines()
-if any(name.lower().endswith((".glb", ".gltf", ".blend", ".fbx")) for name in assets):
+if any(name.lower().endswith((".glb", ".gltf", ".blend", ".fbx")) or Path(name).name.startswith("afternoon-") for name in assets):
     raise SystemExit("Remove private model files from Git before deploying.")
+assets = [name for name in assets if not Path(name).name.startswith("sesame-")]
+assets.extend(f"dist/media/afternoon-{key}.webp" for key in ("front", "side", "rear", "overhead", "face", "hits"))
 subprocess.run(["node", "build.mjs"], cwd=root, check=True)
 with tempfile.TemporaryFile() as payload:
     with tarfile.open(mode="w:gz", fileobj=payload, compresslevel=5) as out:

@@ -20,6 +20,8 @@ __pycache__/
 *.glb.gz
 *.glb.br
 *.bundle
+*.7z
+dist/media/afternoon-*.webp
 dist/*.html
 *offline*.html
 *离线*.html

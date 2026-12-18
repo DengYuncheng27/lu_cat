@@ -8,6 +8,7 @@
   <title>赛博撸猫</title>
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect width='40' height='40' rx='10' fill='%235d4b36'/%3E%3Cpath d='m8 23 2-14 9 6 11-6 2 14c1 13-25 13-24 0Z' fill='none' stroke='%23fff4d8' stroke-width='2.3'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./app.js"></script>
 </head>
 <body>
   <svg class="symbols" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
@@ -91,7 +92,12 @@
         <h2 id="guide-heading">她叫「午后」</h2>
         <button class="circle close" aria-label="关闭说明" autofocus><svg><use href="#closemark"/></svg></button>
       </div>
-      <ul class="gestures">
+      <ul class="gestures" id="light-guide" hidden>
+        <li><b>轻轻抚摸</b><span>把手停在胡须旁，或摸摸她的额头，看看她会不会眯起眼。</span></li>
+        <li><b>陪她打盹</b><span>点「打盹」让她趴下。想叫醒她，轻唤一声或点点鼻尖。</span></li>
+        <li><b>换个角度</b><span>轻量模式有五个视角。拖动空处切换，滚轮缩放，点选视角恢复距离。</span></li>
+      </ul>
+      <ul class="gestures" id="live-guide">
         <li><b>等她来蹭</b><span><span class="wide-only">把鼠标停在胡须旁，或</span>点「伸手」，等她凑过来。按住下巴，她会慢慢抬起头。</span></li>
         <li><b>顺毛轻挠</b><span>沿着背慢慢滑动，再移到耳根小幅来回挠，看看她的反应。</span></li>
         <li><b>碰碰爪子</b><span>轻点前爪，她会伸爪回应。顺着肩背摸几下，还能看她踩奶。</span></li>
@@ -184,6 +190,5 @@
       </form>
     </dialog>
   </main>
-  <script type="module" src="./app.js"></script>
 </body>
 </html>
