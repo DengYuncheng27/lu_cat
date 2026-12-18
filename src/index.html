@@ -83,7 +83,26 @@
       <strong>赛博撸猫</strong>
       <progress id="progress" max="100" aria-label="模型下载进度"></progress>
       <span id="load-text">正在布置客厅…</span>
-      <button id="retry" hidden>重新载入</button>
+      <div id="recovery" hidden>
+        <div class="open-options">
+          <figure id="phone-link" hidden>
+            <img width="132" height="132" alt="赛博撸猫网站二维码">
+            <figcaption>手机扫码打开</figcaption>
+          </figure>
+          <div class="open-actions">
+            <a id="open-edge" hidden>用 Edge 打开 ↗</a>
+            <button id="retry">重新载入</button>
+            <div><button id="copy-site" hidden>复制链接</button><button id="open-wishes">直接进许愿池</button></div>
+          </div>
+        </div>
+        <details id="graphics-help" hidden>
+          <summary>如何恢复 Chrome 的 3D 显示？</summary>
+          <p>保存工作后，完全退出 Chrome 再打开。若仍无法显示，把下方地址粘贴到新标签页的地址栏，确认已启用图形加速，并按提示重启浏览器。</p>
+          <button id="copy-settings">复制设置地址</button>
+          <code>chrome://settings/system</code>
+        </details>
+        <input id="copy-manually" aria-label="选中并复制地址" readonly hidden>
+      </div>
     </div>
     <dialog id="guide" aria-labelledby="guide-heading">
       <div class="guide-title">

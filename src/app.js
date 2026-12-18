@@ -280,15 +280,56 @@ for(const entry of modelCredit){
   else{const a=document.createElement('a');a.href=entry.url;a.textContent=entry.label;a.target='_blank';a.rel='noopener';$('credit').append(a)}
 }
 soundLabel();setMode('pet');
+function showRecovery(graphics){
+  const chrome=/Chrome\//.test(navigator.userAgent)&&!/Edg\/|OPR\//.test(navigator.userAgent);
+  $('loading').classList.add('failed');
+  $('progress').hidden=true;
+  $('load-text').textContent=graphics?'当前浏览器暂时无法显示 3D 画面':'猫咪没能加载，请检查网络后重试。';
+  $('recovery').hidden=false;
+  $('open-wishes').onclick=openWishes;
+  $('graphics-help').hidden=!(graphics&&chrome);
+  if(!graphics)return;
+  const copy=(button,url)=>{
+    const title=button.textContent;
+    let reset;
+    button.onclick=async()=>{
+      const field=$('copy-manually');
+      field.hidden=true;
+      clearTimeout(reset);
+      try{
+        await navigator.clipboard.writeText(url);
+        button.textContent='已复制';
+        reset=setTimeout(()=>{button.textContent=title},1800);
+      }catch{
+        button.textContent=title;
+        field.value=url;field.hidden=false;field.focus();field.select();
+      }
+    };
+  };
+  copy($('copy-settings'),'chrome://settings/system');
+  if(__DEMO_CAT__)return;
+  const site='https://mimi.su7.space/';
+  const phone=$('phone-link'),qr=phone.querySelector('img');
+  qr.onload=()=>{phone.hidden=false};
+  qr.src=assets.qr;
+  $('copy-site').hidden=false;
+  copy($('copy-site'),site);
+  if(/Windows/.test(navigator.userAgent)&&!/Edg\//.test(navigator.userAgent)){
+    $('open-edge').href='microsoft-edge:'+site;
+    $('open-edge').hidden=false;
+  }
+}
 async function loadCat(){
   const loading=$('loading'),progress=$('progress'),label=$('load-text');
   const controls=[surface,...document.querySelectorAll('.chrome')];
   for(const control of controls)control.inert=true;
-  $('loading').hidden=false;$('retry').hidden=true;
+  let contextFailed=false;
+  canvas.addEventListener('webglcontextcreationerror',()=>{contextFailed=true},{once:true});
   try{
     scene=await mountCatScene(canvas,{modelUrl:assets.cat,handUrl:assets.touch,rigProfile:modelProfile,isPaused:modalOpen,
       environmentUrl:assets.room,environmentType:'hdr',fabricUrl:assets.fabric,fabricNormalUrl:assets.fabricNormal,
       onModelProgress({loaded,total}){
+        if(progress.hidden)return;
         const bytes=Number(loading.dataset.bytes)||total;
         if(!bytes)return;
         const pct=Math.min(100,Math.floor(loaded/bytes*100));
@@ -305,9 +346,7 @@ async function loadCat(){
     for(const control of controls)control.inert=false;
   }catch(error){
     console.error('Cat scene could not start',error);
-    progress.hidden=true;
-    label.textContent=/webgl|context/i.test(String(error))?'请开启浏览器的图形加速，再重新载入。':'猫咪没能加载，请检查网络后重试。';
-    $('retry').hidden=false;
+    showRecovery(contextFailed||/creating (?:a )?webgl context/i.test(String(error)));
   }
 }
 $('retry').onclick=()=>location.reload();

@@ -6,4 +6,5 @@ export const assets={
   fabricNormal:'./media/linen-normal.webp',
   hand:'./media/hand.webp',
   fingers:'./media/hand-flex.webp',
+  qr:'./media/site-qr.webp',
 };
