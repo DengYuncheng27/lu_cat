@@ -4,11 +4,11 @@ import {createJourney} from '../src/journey.js';
 
 function checkSteps(j,target,dt,stopAt=Infinity){
   const s=j.state,sign=Math.sign(target-s.x),planted={},steps=new Set();
-  const maxSpeed=Math.abs(target-s.x)>3.2?1.85:1.6;
+  const maxSpeed=Math.abs(target-s.x)>3.2?2.2:1.6;
   let stopped=false;
   assert.equal(j.start(target),true);
   assert.equal(j.start(-target),false);
-  const duration=s.duration;
+  const duration=s.duration,strides={};
   for(let i=0;i<=Math.ceil(duration/dt)&&s.active;i++){
     if(!stopped&&s.time>=stopAt){
       assert.ok(j.stop());
@@ -27,6 +27,10 @@ function checkSteps(j,target,dt,stopAt=Infinity){
     for(const [name,foot] of Object.entries(s.feet)){
       if(foot.height>0){
         free.push(name);steps.add(name);
+        if(foot.from.pivot<.24&&foot.to.pivot<.24){
+          const span=Math.abs(foot.to.x-foot.from.x);
+          strides[name]=Math.max(strides[name]||0,span);
+        }
         delete planted[name];
         continue;
       }
@@ -47,6 +51,7 @@ function checkSteps(j,target,dt,stopAt=Infinity){
   else assert.ok(Math.abs(s.x-target)<1e-9);
   const x=s.x;
   assert.equal(j.update(5).x,x);
+  return strides;
 }
 
 test('steps plant in world space through pivots, travel and settling',()=>{
@@ -80,6 +85,42 @@ test('long straight strides bring each hind paw near the print its forepaw just 
       }
     }
     assert.equal(touches.size,2);
+  }
+});
+
+test('toe curl precedes reach and the loaded shoulder rolls over fixed paws',()=>{
+  const j=createJourney(),s=j.state;
+  j.jumpTo(2.85);
+  j.start(-2.85);
+  const phases={};
+  while(s.active){
+    j.update(1/180);
+    if(Math.abs(s.x)>1)continue;
+    for(const [name,foot] of Object.entries(s.feet)){
+      const p=phases[name]??=new Set();
+      if(!foot.height){
+        assert.ok(!foot.curl);
+        if(foot.press>.85)p.add('load');
+        if(foot.push>.94)p.add('push');
+      }else{
+        if(foot.curl>.6&&foot.blend<.35)p.add('curl');
+        if(foot.curl<-.08&&foot.blend>.55)p.add('open');
+      }
+    }
+  }
+  for(const name of Object.keys(s.feet))assert.equal(phases[name].size,4,name);
+});
+
+test('short corrections stay planted and a full pass opens into longer strides',()=>{
+  const j=createJourney();
+  for(const x of [.32,-.38,.32,0])checkSteps(j,x,1/60);
+  j.jumpTo(2.26);
+  for(const target of [-2.14,2.26]){
+    const strides=checkSteps(j,target,1/60);
+    for(const name of Object.keys(j.state.feet)){
+      // Compare the anchors along the seat, excluding the turns.
+      assert.ok(strides[name]>1.38&&strides[name]<1.64,name);
+    }
   }
 });
 

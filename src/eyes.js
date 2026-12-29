@@ -35,7 +35,7 @@ export function installEyes(model,{dusk,firefly}){
         `vec3 incident=normalize(vViewPosition);
         vec3 refl=inverseTransformDirection(reflect(-incident,normal),viewMatrix);
         float fresnel=pow(1.0-max(0.0,dot(normal,incident)),3.0);
-        vec2 loc=(refl.xy-vec2(-.168,.357))*vec2(.72,1.32);
+        vec2 loc=(refl.xy-vec2(-.30,.375))*vec2(.52,1.0);
         float windowpane=1.0-smoothstep(.119,.187,max(abs(loc.x+loc.y*.085),abs(loc.y+.73*loc.x*loc.x-.109*loc.x)));
         windowpane*=smoothstep(.45,.8,refl.z);
         windowpane*=.37+.63*smoothstep(-.14,.15,loc.y);
@@ -44,17 +44,17 @@ export function installEyes(model,{dusk,firefly}){
         // Light also scatters in the transparent dome below the window.
         float arch=exp(-11.*dot(refl.xy-vec2(-.10,.327),refl.xy-vec2(-.10,.327)));
         float bounce=smoothstep(.56,.92,-refl.y)*(.25+.75*fresnel);
-        float glint=1.-smoothstep(.009,.047,length(loc-vec2(-.126,.067)));
+        float glint=1.-smoothstep(.026,.074,length(loc-vec2(-.071,.071)));
         float sill=exp(-65.*pow(abs(refl.y+.565+refl.x*refl.x*.18),2.));
         float veil=smoothstep(.02,.43,refl.y)*(1.-smoothstep(.46,.91,refl.y));
-        float light=1.0-smoothstep(.032,.062,length(refl.xy-vec2(-.393,.269)));
+        float light=1.0-smoothstep(.015,.055,length(refl.xy-vec2(-.52,.163)));
         vec3 cool=vec3(.58,.71,.87);
-        outgoingLight=cool*(.16+.91*windowpane+.64*light+.41*arch+1.21*glint+.13*veil)
+        outgoingLight=cool*(.10+.99*windowpane+1.85*light+.47*arch+2.59*glint+.19*veil)
           +vec3(.53,.395,.25)*(bounce+.36*sill)+reflectedLight.indirectSpecular*1.81;
         vec3 fly=(viewMatrix*vec4(firefly.xyz,1.)).xyz+vViewPosition;
         float gleam=firefly.w*pow(max(0.,dot(normalize(fly),reflect(-incident,normal))),182.);
-        outgoingLight=outgoingLight*mix(vec3(1.),vec3(.48,.58,.88),dusk)+gleam*vec3(3.,1.72,.46);
-        diffuseColor.a=clamp(.031+.71*gleam+.30*fresnel+.50*windowpane+.43*light+.18*arch+.21*bounce+.36*glint+.035*veil+.045*sill,.018,.82);
+        outgoingLight=outgoingLight*mix(vec3(1.),vec3(.59,.68,.91),dusk)+gleam*vec3(3.,1.72,.46);
+        diffuseColor.a=clamp(.031+.71*gleam+.30*fresnel+.53*windowpane+.68*light+.22*arch+.18*bounce+.66*glint+.04*veil+.045*sill,.018,.98);
         #include <opaque_fragment>`);
     };
     lens.customProgramCacheKey=()=>'mikan-cornea-1';
@@ -72,11 +72,11 @@ export function installEyes(model,{dusk,firefly}){
         float edge=1.-.59*smoothstep(.41,.51,distance(vMapUv,vec2(.5)));
         float lid=.42+.77*smoothstep(.22+.32*lidDrop,.73+.17*lidDrop,v);
         float ring=smoothstep(.29,.402,distance(vMapUv,vec2(.5)));
-        outgoingLight=iris*edge*lid*vec3(1.29,1.19,.987)*(1.16-.16*ring);
+        outgoingLight=iris*edge*lid*vec3(1.35,1.30,1.09)*(1.16-.16*ring);
         // A narrow pool of transmitted daylight along the far limbus.
         float inner=distance(vMapUv,vec2(.53,.465));
         float caustic=exp(-570.*(inner-.373)*(inner-.373))*smoothstep(.5,.83,v);
-        outgoingLight+=iris*vec3(.48,.35,.155)*caustic*edge;
+        outgoingLight+=iris*vec3(.605,.52,.255)*caustic*edge;
         outgoingLight*=mix(vec3(1.),vec3(.62,.55,.49),dusk);
         #include <opaque_fragment>`);
     };
@@ -98,7 +98,7 @@ export function installEyes(model,{dusk,firefly}){
       }
     }
   }
-  let x=0,y=0,soft=.067,size=.435,since=-10,next=2.25,slow=false;
+  let x=0,y=0,soft=.026,size=.848,since=-10,next=2.25,slow=false;
   let glanceX=0,glanceY=0,glanceAt=1.72;
   function update(dt,t,{gazeX,gazeY,attention,relax,lean,nap,side,alert,quiet,look,moving}){
     if(t>next){
@@ -121,8 +121,8 @@ export function installEyes(model,{dusk,firefly}){
     const sy=glanceY+.012*Math.sin(t*.74);
     x=damp(x,clamp(look.x+gazeX*focus*.172+drift*sx,-.238,.238),12,dt);
     y=damp(y,clamp(look.y+gazeY*focus*.145+drift*sy-.021+.025*alert,-.174,.18),11,dt);
-    soft=damp(soft,Math.max(.067+.027*Math.sin(t*.82)-alert*.103-.047*attention-.062*look.weight,relax,Math.min(1.055,lean*1.32)),5.9,dt);
-    size=damp(size,clamp(.435+.31*dusk.value+.18*attention+.14*look.weight+.04*Math.cos(t*.53)+.36*alert+.29*nap,0,1),2.93,dt);
+    soft=damp(soft,Math.max(.021+.014*Math.sin(t*.82)-alert*.103-.047*attention-.062*look.weight,relax,Math.min(1.055,lean*1.32)),5.9,dt);
+    size=damp(size,clamp(.847+.125*dusk.value+.074*attention+.093*look.weight+.024*Math.cos(t*.53)+.125*alert+.12*nap,0,1),2.93,dt);
     for(const eye of eyes){
       eye.globe.quaternion.multiply(rotation.setFromEuler(euler.set(-y,x-eye.side*.026*focus,0,'XYZ')));
       const wink=soft+.06*lean*side*eye.side*(1-smooth((soft-.75)*4));

@@ -109,15 +109,17 @@ export function createForeLimb({rest,forward}){
     const glide=.0048*reach*travel;
     const protract=bladeLength*(Math.sin(angle)-Math.sin(base));
     const outward=.004*lift;
+    const {push=0,press=0,curl=0}=leg;
     // Yield into the braking paw, then extend over it as the torso passes.
     // The shoulder centres sit a little ahead of the rib landmarks.
-    s.shoulder.copy(shoulder).addScaledVector(dir,.009*h+glide+protract)
+    const yieldHeight=travel*(.004*reach+.006*push-.004*press);
+    s.shoulder.copy(shoulder).addScaledVector(dir,.010*h+glide+protract+.006*push*travel)
       .addScaledVector(side,.10*h*delta.dot(side)+k*outward)
-      .addScaledVector(up,.004*load-.004*lift-.004*h-.006*reach*travel);
+      .addScaledVector(up,.004*load-.004*lift-.006*h+yieldHeight);
     // The wrist trails at toe-off, folds forward of the paw in early swing
     // and opens again before contact. Preserve the actual metacarpal length.
     const length=lerp(s.bind.hand.length(),.040,h);
-    carpus(s,foot,.21+.84*reach-.13*reach*reach-.36*early,length);
+    carpus(s,foot,.255+.46*reach-.61*curl*h-.105*press*travel,length);
     s.wrist.copy(s.bind.hand).lerp(roll,.55*h+.45*leg.gather).setLength(length).add(foot);
     elbowIK(s,h,.10*lift);
     skin(s,angle,load,outward);

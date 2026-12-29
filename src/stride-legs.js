@@ -17,12 +17,15 @@ export function createLegs({bones,bind,full,model,link,place,contact,forward,up,
     const thigh='hindUpper'+side,knee='hindLower'+side,ankle='hindPastern'+side,back='hindPaw'+side;
     return {k,upper,lower,wrist,paw,thigh,knee,ankle,back,side};
   });
-  return ({j,h,sway,bob,hipSway,standing,frontShift,rearShift})=>{
+  return ({j,h,sway,bob,hipSway,standing,shoulderRoll,hipRoll,frontShift,rearShift})=>{
+    // On the first and final steps the metacarpus is still folded against
+    // the cushion. Give the toes room to curl only after the chest rises.
+    const roll=MathUtils.smoothstep(h,.13,.79);
     for(const {k,upper,lower,wrist,paw,thigh,knee,ankle,back,side} of sides){
       const {foot,lift,turn}=contact(j,paw,.134,k*.063,.026);
       let elbow,heel;
       if(full){
-        const shoulder=standing(upper,.097,(k>0?.065:-.047)+sway,(k>0?.206:.211)+bob+frontShift);
+        const shoulder=standing(upper,.097,(k>0?.065:-.047)+sway,(k>0?.206:.211)+bob+frontShift+k*shoulderRoll);
         const arm=fore.walk(k,{j,h,shoulder,foot,lift,turn});
         heel=arm.wrist;
         place(upper,arm.shoulder,rotation.slerpQuaternions(arm.upperRotation,neutral,.10*h));
@@ -38,17 +41,18 @@ export function createLegs({bones,bind,full,model,link,place,contact,forward,up,
       }
       link(wrist,paw,heel,foot);
       const frontYaw=turn-(full?(k>0?.23:.51):.68)*j.feet[paw].gather;
-      place(paw,foot,orient(frontYaw,lift*(.27-.40*j.feet[paw].blend),turn));
+      place(paw,foot,orient(frontYaw,(full?1.06*roll:.5)*j.feet[paw].curl,turn));
       // Remove the breathing clip's residual translation in the wrist frame.
       model.localToWorld(local.copy(foot));
       bones[paw].position.lerp(bones[wrist].worldToLocal(local),h);
 
       const rear=contact(j,back,-.104,.066*k,.024);
       if(full){
-        const hip=standing(thigh,-.132,(k>0?.059:-.049)+hipSway,.226+rearShift);
+        const hip=standing(thigh,-.132,(k>0?.059:-.049)+hipSway,.226+rearShift+k*hipRoll);
         const reach=MathUtils.clamp(axis.subVectors(rear.foot,hip).dot(forward)-.029,-.08,.08);
         hip.addScaledVector(forward,.14*reach*h).addScaledVector(across,.11*h*axis.dot(across));
-        const leg=hind[side]({hip,toes:rear.foot,weight:h,turn:rear.turn,lift:rear.lift,phase:j.feet[back].blend});
+        const step=j.feet[back];
+        const leg=hind[side]({hip,toes:rear.foot,weight:h,turn:rear.turn,lift:rear.lift,phase:step.blend,stride:step.gather});
         place(thigh,leg.hip,leg.thighRotation);
         place(knee,leg.stifle,leg.shinRotation);
         place(ankle,leg.hock,leg.pasternRotation);
@@ -58,7 +62,7 @@ export function createLegs({bones,bind,full,model,link,place,contact,forward,up,
         place(knee,bend,orient(-.68*h));
       }
       const rearYaw=rear.turn+(full?(k>0?.57:.49):-.68)*j.feet[back].gather;
-      place(back,rear.foot,orient(rearYaw,rear.lift*(.19-.27*j.feet[back].blend),rear.turn));
+      place(back,rear.foot,orient(rearYaw,(full?.73*roll:.4)*j.feet[back].curl,rear.turn));
     }
   };
 }

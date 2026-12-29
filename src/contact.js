@@ -7,7 +7,7 @@ export function cushionShadow(scene,renderer,rig,mobile=false){
   const taps=mobile?3:7,step=512/size;
   const target=depth=>new T.WebGLRenderTarget(size,size,{depthBuffer:depth,format:T.RGBAFormat,type:T.UnsignedByteType});
   const heights=target(true),blurX=target(false),blurY=target(false);
-  const below=new T.OrthographicCamera(-span/2,span/2,span/2,-span/2,.002,.52);
+  const below=new T.OrthographicCamera(-span/2,span/2,span/2,-span/2,.002,.79);
   below.position.y=-.052;below.rotation.x=Math.PI/2;below.layers.set(layer);
   for(const mesh of rig.renderMeshes){
     if(/^(Ruff|Mitten|Haunch|Plume|Mikan_Face)/.test(mesh.name))mesh.layers.enable(layer);
@@ -31,8 +31,9 @@ export function cushionShadow(scene,renderer,rig,mobile=false){
     fragmentShader:`
       varying float distanceFromSeat;
       void main(){
-        vec2 amount=exp(-distanceFromSeat*vec2(25.,7.3));
-        gl_FragColor=vec4(amount,0.,1.);
+        vec3 amount=exp(-distanceFromSeat*vec3(30.,9.,3.5));
+        amount.z*=1.-smoothstep(.4,.72,distanceFromSeat);
+        gl_FragColor=vec4(amount,1.);
       }`
   });
   const blurScene=new T.Scene(),screen=new T.OrthographicCamera(-1,1,1,-1,0,1);
@@ -45,14 +46,17 @@ export function cushionShadow(scene,renderer,rig,mobile=false){
       uniform sampler2D field;
       uniform vec2 axis;
       void main(){
-        vec2 v=vec2(0.);
+        vec3 v=vec3(0.);
         for(int i=-${taps};i<=${taps};i++){
           float t=float(i);
           float w=exp(-t*t*.096*${step*step}.0)*.175*${step}.0;
-          v.x+=texture2D(field,coord+axis*(1.06*t)).r*w;
-          v.y+=texture2D(field,coord+axis*(3.67*t)).g*w;
+          v.x+=texture2D(field,coord+axis*(1.32*t)).r*w;
+          // Use the same seat samples for the paws and the softer body shadow.
+          vec2 wide=texture2D(field,coord+axis*(5.85*t)).gb;
+          v.y+=wide.x*w;
+          v.z+=wide.y*exp(-t*t*.038*${step*step}.0)*.114*${step}.0;
         }
-        gl_FragColor=vec4(v,0.,1.);
+        gl_FragColor=vec4(v,1.);
       }`
   });
   const quad=new T.Mesh(new T.PlaneGeometry(2,2),blur);quad.frustumCulled=false;blurScene.add(quad);
@@ -64,8 +68,8 @@ export function cushionShadow(scene,renderer,rig,mobile=false){
       varying vec2 coord;
       uniform sampler2D penumbra;
       void main(){
-        vec2 a=texture2D(penumbra,coord).rg;
-        gl_FragColor=vec4(.105,.071,.048,min(.67,.36*a.x+.36*a.y));
+        vec3 a=texture2D(penumbra,coord).rgb;
+        gl_FragColor=vec4(.084,.047,.035,min(.82,dot(a,vec3(.43,.34,.31))));
       }`
   });
   const patch=new T.Mesh(new T.PlaneGeometry(span,span),shade);

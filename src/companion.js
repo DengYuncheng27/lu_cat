@@ -18,7 +18,9 @@ export function sampleVisit(t,out={}){
   // Unload one wrist, reach, then put weight on it to free the other.
   out.brace=pulse(t,.74,1.3,1.56,2.19);
   out.stretch=pulse(t,1.38,2.46,3.02,3.72);
-  out.arch=pulse(t,1.03,2.13,3.13,4.05);
+  // Leave enough room under the pelvis to draw in the last hind paw.
+  // She sits into the haunches just after that paw reaches the cushion.
+  out.arch=pulse(t,.94,1.96,3.42,4.53);
   out.sit=pulse(t,3.15,4.62,7.78,8.91);
   const reachL=ramp(t,1.05,1.66),reachR=ramp(t,1.73,2.36);
   const plantL=ramp(t,3.16,3.77),plantR=ramp(t,3.82,4.43);
@@ -28,8 +30,8 @@ export function sampleVisit(t,out={}){
   out.bow=pulse(t,4.94,5.48,6.98,7.49);
   // The chin leads each stroke. The tongue follows and the wrist rolls last.
   out.lick=out.tongue=out.dab=0;
-  for(const start of [5.35,5.92,6.57]){
-    const a=t-start;
+  for(const [start,speed] of [[5.35,1],[5.92,1.09],[6.57,.96]]){
+    const a=(t-start)*speed;
     out.lick+=pulse(a,0,.15,.19,.46);
     out.tongue+=pulse(a,.073,.197,.239,.397);
     out.dab+=pulse(a,.153,.297,.346,.536);

@@ -2,7 +2,6 @@
 // each other, with the hind paw leading. Phase offsets leave two or three
 // feet planted while the other legs swing.
 const phases={hindPawR:0,pawR:.22,hindPawL:.5,pawL:.72};
-const swing=.397;
 const restPeriod=.6;
 const clamp=x=>Math.max(0,Math.min(1,x));
 const smooth=x=>clamp(x)**2*(3-2*clamp(x));
@@ -20,7 +19,7 @@ function cruise(x,duration,ramp=.44){
 export function createJourney(){
   const feet=Object.fromEntries(Object.keys(phases).map(name=>[name,{}]));
   const state={active:false,x:0,z:0,yaw:0,lift:0,time:0,feet};
-  let period=restPeriod,long=0;
+  let period=restPeriod,long=0,setback=0,boost=0;
   let startX=0,startZ=0,delta=0,angle=0,turn=0,coast=0,depth=0,cycles=0,routeEnd=0,brake=null;
   // Keep the rise and the fold on the same clock even when taking a
   // longer, slower stride in the middle of the seat.
@@ -30,7 +29,7 @@ export function createJourney(){
     // side step. A long one has a straight middle and two slower curved ends.
     const base=cruise(q,routeEnd,turn+.16);
     const middle=smooth(.5+(q-routeEnd*.5+(delta>0?.4:0))/3.2);
-    const progress=base+.15*long*(middle-base);
+    const progress=base+boost*(middle-base);
     const yaw=angle*(cruise(q,turn)-cruise(q-routeEnd+coast,coast));
     return {x:startX+delta*progress,z:(startZ+depth*4*progress)*(1-progress),yaw};
   }
@@ -48,10 +47,15 @@ export function createJourney(){
     // The inner legs would step on each other if they kept the straight
     // stride's length and width while the body was pivoting.
     const arc=Math.max(Math.abs(path(q-.32).yaw-p.yaw),Math.abs(path(q+.32).yaw-p.yaw));
-    p.pivot=Math.min(1.35,arc/.39);
+    p.pivot=Math.min(1.35,arc/.35);
+    // Let the rib cage pass the planted forepaw before toe-off. Bias the
+    // footprints along the seat, keeping the turn shallow in depth.
+    const travel=smooth(p.yaw/angle),offset=setback*travel;
+    p.x-=offset*Math.sin(p.yaw-.68);
+    p.z-=.25*offset*Math.cos(p.yaw-.68);
     // On a straight pass the hind paw lands near the print the forepaw
-    // just left. Fade that extra reach out at each turn, before planting.
-    if(rear)p.x+=Math.sign(delta)*.08*long*smooth(1-3*p.pivot)*smooth(p.yaw/angle);
+    // just left. Fade the shorter reach out in a turn, before planting.
+    if(rear)p.x-=Math.sign(delta)*.045*long*smooth(1-3*p.pivot)*travel;
     // Keep the outside paw close under the shoulder on the first turn.
     p.opening=q>0&&q<.5&&p.yaw>0;
     return p;
@@ -65,17 +69,24 @@ export function createJourney(){
     // The folded spine already points 39° to the left. Keep the chest
     // open to the front of the seat, where the toy and the visitor are.
     const distance=Math.abs(delta),stride=smooth(distance/3.2);
+    setback=.16*stride;
     long=smooth((distance-3.2)/1.25);
-    period=restPeriod+.08*long;
+    period=restPeriod+.11*long;
     state.right=delta>0;
     angle=delta>0?.54+1.42*stride+.24*long:-.28-.55*stride-.06*long;
     turn=.53+Math.abs(angle)/1.48;
     depth=Math.min(.21-.38*startZ,distance*.12);
     brake=null;
-    routeEnd=cycles=Math.ceil(Math.max(2*turn,distance/(.92+.08*long)+turn+.16));
+    // Reserve a wider arc for a right turn from her left-facing folded pose.
+    const length=.92+(delta>0?.18:.35)*long;
+    routeEnd=cycles=Math.ceil(Math.max(2*turn,distance/length+turn+.16));
+    // Target a 1.54-unit stride on the straight. The two travel curves
+    // have different midpoint speeds as the available step count changes.
+    const cruiseSpeed=distance/(cycles-turn-.16);
+    boost=long?long*clamp((1.54-cruiseSpeed)/(distance*1.5/3.2-cruiseSpeed)):0;
     // The nose rests left of the hips. On a rightward pass, start turning
     // the shoulders back early so the hindquarters can catch up at the end.
-    coast=Math.min(cycles-turn,turn+(delta>0?.96:.24));
+    coast=Math.min(cycles-turn,turn+(delta>0?.96-.17*long:.24));
     state.duration=duration();
     state.time=0;state.active=true;
     update(0);
@@ -102,7 +113,9 @@ export function createJourney(){
     state.x=pose.x;
     state.z=pose.z;
     state.yaw=pose.yaw;
-    state.lift=smooth((q+1.62)/1.47)*smooth((cycles+1.63-q)/1.58);
+    // Hold the pelvis up while the last hind foot is still behind it.
+    // Settle onto the folded legs as that paw comes round to the front.
+    state.lift=smooth((q+1.62)/1.47)*smooth((cycles+1.63-q)/1.01);
     state.cycle=q;
     state.steer=path(q+.32).yaw-pose.yaw;
     state.trail=path(q-.46).yaw-pose.yaw;
@@ -122,20 +135,30 @@ export function createJourney(){
       const leg=feet[name],beat=q+.5-phase,i=Math.floor(beat);
       // The paws lift a little faster than they settle. Leave a long
       // outside step in the air slightly longer than a small inside step.
-      const rear=name.startsWith('hind');
+      const rear=name.startsWith('hind'),swing=rear?.416:.426;
       const before=footprint(i-.5+phase-(1-swing)/2,rear);
       const after=footprint(i+.5+phase-(1-swing)/2,rear);
-      const outside=(name.endsWith('R')?1:-1)*(after.yaw-before.yaw);
-      const t=clamp((beat-i)/(swing+.024*Math.tanh(outside)));
+      const outside=Math.tanh((name.endsWith('R')?1:-1)*(after.yaw-before.yaw));
+      const span=swing+.024*outside;
+      const t=clamp((beat-i)/span);
       // Anchor contacts at the world position halfway through each stance.
       // The first and last steps gather and extend the paws at rest.
       leg.from=before;leg.to=after;
-      // Spread the swing across the step, preserving zero speed at contact.
-      leg.blend=smooth(t)+2*t*t*(1-t)*(1-t)*(1-2*t);
+      // Fold the wrist first, then reach. Clear the outside forepaw sooner
+      // on a turn so the following hind paw has room to land.
+      const lag=rear?.05:.16-.09*long-.44*Math.max(0,outside);
+      const u=t-lag*t*(1-t);
+      leg.blend=smooth(u)+(1.67+.42*long)*u*u*(1-u)*(1-u)*(1-2*u);
       const distance=Math.hypot(after.x-before.x,after.z-before.z,.58*(after.yaw-before.yaw),.26*(after.pivot-before.pivot));
       const effort=i===-1||i===cycles+1?1:clamp(distance/.46);
-      const lift=t+.29*t*(1-t);
+      const lift=t+(rear?.45:.27)*t*(1-t);
       leg.height=t===1?0:effort*Math.sin(Math.PI*lift)**2;
+      leg.curl=leg.height*(1-1.27*smooth((t-.22)/.48));
+      // Compression follows landing. Push-off straddles the cycle boundary,
+      // so the shoulder can advance over a stationary paw before it lifts.
+      const stance=clamp((beat-i-span)/(1-span));
+      leg.press=16*(stance*(1-stance))**2*(1.7-1.4*stance);
+      leg.push=smooth((stance-.58)/.42)+1-smooth(t/.49);
       leg.gather=i< -1||i>cycles+1?0:i===-1?leg.blend:i===cycles+1?1-leg.blend:1;
     }
     if(state.time>=state.duration){

@@ -130,7 +130,9 @@ function lens(renderer,scene,camera){
           float g=dist-depth(coord+ds*13.);
           ao+=smoothstep(.024,.21,g)*(1.-smoothstep(.21,.96,g));
         }
-        gl_FragColor=vec4(sum*(1.-.029*ao)/13.,1.);
+        vec2 offset=coord-.5;
+        float edge=1.-.64*dot(offset,offset);
+        gl_FragColor=vec4(sum*(.94-.029*ao)*edge/13.,1.);
       }`
   });
   const flat=new T.OrthographicCamera(-1,1,1,-1,0,1);
@@ -149,7 +151,7 @@ function lens(renderer,scene,camera){
     uniforms.planes.value.set(camera.near,camera.far);
     uniforms.focus.value=distance;
     const height=2*distance*Math.tan(camera.fov*Math.PI/360);
-    uniforms.aperture.value=size.y*T.MathUtils.clamp(.045/height-.005,.002,.039);
+    uniforms.aperture.value=size.y*T.MathUtils.clamp(.076/height-.0098,.002,.062);
     const prev=renderer.getRenderTarget();
     renderer.setRenderTarget(source);renderer.render(room,camera);
     renderer.setRenderTarget(target);renderer.render(quad,flat);

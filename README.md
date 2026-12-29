@@ -53,7 +53,9 @@ npm start
 
 网页版橘猫「午后」的网格、骨架、毛发和基础动作使用 Blender 制作。浏览器用 Three.js 根据[触摸和清醒状态](src/companion.js)驱动[全身动作](src/posture.js)。她趴着时，[呼吸和耳尖微动](src/rest-motion.js)会随睡意和触摸变化。起身后，[行走路线](src/journey.js)决定每只爪子的落点，[四肢](src/stride-legs.js)跟着肩膀和髋部弯曲，[视线](src/attention.js)跟随毛线球。
 
-午后迈步时，前爪落地前[肩胛和上臂](src/fore-limb.js)就开始准备承重。[后腿](src/hind-limb.js)分开求解膝、飞节和脚掌，后爪尽量跟进同侧前爪的落点。[肌肉形变](src/muscles.js)根据关节角度、附着点距离和承重情况调整皮下轮廓，趴下时皮肤与毛发一起贴合软垫。示例猫芝麻使用简化骨架，可以独立运行。
+午后迈步时，前爪离地会先收腕再前伸，落地前[肩胛和上臂](src/fore-limb.js)就开始准备承重。[后腿](src/hind-limb.js)分开求解膝、飞节和脚掌，后爪尽量跟进同侧前爪的落点。换脚时，肩膀和髋部错开起伏，头部相对平稳。
+
+[肌肉形变](src/muscles.js)根据关节角度、附着点距离和承重情况调整皮下轮廓。[皮肤和毛发](src/surface.js)共用一层控制点，在蜷卧和行走两套权重之间连续过渡。趴下、坐起、舔爪、伸腰和拨球时再叠加对应的局部修形，让胸腹和腿根在弯曲时保留体积。示例猫芝麻使用简化骨架，可以独立运行。
 
 动作参考包括[真猫慢走和低姿行走的高速录像](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0003808)、[前肢关节运动和肌电记录](https://pmc.ncbi.nlm.nih.gov/articles/PMC11737544/)以及[后肢三维运动学](https://journals.plos.org/plosone/article?id=10.1371/journal.pone.0197837)。
 

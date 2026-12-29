@@ -1,5 +1,8 @@
 import {windowBeam} from './sunlight.js';
-import {Vector2,Vector3,Vector4,Matrix4,InstancedBufferAttribute,InstancedBufferGeometry,Float32BufferAttribute,MathUtils,DoubleSide,ShaderChunk} from 'three';
+import {
+  Vector2,Vector3,Vector4,Matrix4,InstancedBufferAttribute,InstancedBufferGeometry,Float32BufferAttribute,
+  MathUtils,DoubleSide,ShaderChunk,CustomBlending,OneFactor,ZeroFactor,SrcAlphaFactor,OneMinusSrcAlphaFactor
+} from 'three';
 
 // One groom guide in the GLB contains a root, mid point and tapered end.
 // Group close, slightly divergent fibres in one instanced draw. Skin weights
@@ -139,6 +142,7 @@ void coatLighting(vec3 point){
   coatLight=vec2(min(.64,shade+.14*nearPaw+hand),pressure(point,oldTouch)+.63*pressure(point,trailingTouch));
 }`;
 const clusterShader=`
+varying vec3 fibreAxis;
 attribute vec3 strand;
 attribute vec3 midpoint;
 attribute vec3 endpoint;
@@ -155,22 +159,25 @@ vec3 shaft=endpoint-position;
 vec3 up=normalize(normal);
 vec3 across=normalize(cross(up,shaft));
 vec3 tangent=cross(across,up);
-float lengthMM=length(shaft);
-float radius=clamp(.29*lengthMM,.00075,.0032)*(1.+.39*down);
+float shaftLength=length(shaft);
+// Long guard hairs can lift away from the body. Keep the fine coat
+// around the eyes and nose close to its original guide.
+float loft=smoothstep(.003,.011,shaftLength);
+float radius=clamp(.35*shaftLength,.00075,.0042)*(1.+.41*down);
 vec3 anchor=position+(strandRand.x-.5)*radius*across+(strandRand.y-.5)*radius*tangent;
-vec3 arc=4.*t*(1.-t)*(midpoint-position-.5*shaft);
+vec3 arc=4.*t*(1.-t)*(midpoint-position-.5*shaft+up*loft*shaftLength*.039);
 vec3 guide=shaft*(.79+.29*strandRand.z);
-guide+=across*(strandRand.y-.5)*lengthMM*(.31+.11*down);
-guide-=up*lengthMM*(.017+.055*strandRand.x);
-guide=mix(guide,guide*.49+up*(.09+.10*strandRand.x)*lengthMM,down);
-float width=clamp(.000046+lengthMM*.004,.000059,.00011)*(1.+.67*down);
+guide+=across*(strandRand.y-.5)*shaftLength*(.31+.11*down);
+guide+=up*shaftLength*(.089*loft-.036*strandRand.x);
+guide=mix(guide,guide*.55+up*(.09+.113*loft+.10*strandRand.x)*shaftLength,down);
+float width=clamp(.000068+shaftLength*.006,.00008,.00015)*(1.+.68*down);
 // Keep a thin cross-section on the outline while preserving the bend of
 // each strand. The ribbons are skinned in the same draw as their roots.
-vec3 sight=normalize(vec3(modelViewMatrix[0].z,modelViewMatrix[1].z,modelViewMatrix[2].z));
-vec3 broad=normalize(cross(sight,mat3(skinMatrix)*guide)+.000001*across);
+vec3 shaftAxis=mat3(skinMatrix)*guide;
+fibreAxis=mat3(modelViewMatrix)*shaftAxis;
 vec3 transformed=anchor+arc+t*guide;
-vColor.rgb*=mix(.77,1.155,strandRand.x)*(.82+.28*t)*(1.-.055*down);
-vColor.a=.59+.248*strandRand.y;
+vColor.rgb*=mix(.85,1.10,strandRand.x)*(.72+.40*t)*(1.-.05*down);
+vColor.a=(.69+.18*strandRand.y)*(.98-.55*t*t);
 `;
 
 // Balance the photographed coat with the actual room light. Back-facing parts
@@ -222,10 +229,13 @@ export function fitFurTouch(model,mobile,light){
     if(!obj.isMesh||!obj.isSkinnedMesh||obj.userData.proxy)return;
     const m=obj.material,isFur=obj===fur;
     if(m.name==='Silk'){
-      m.transparent=true;m.opacity=.71;m.depthWrite=false;m.roughness=.92;
+      // Spread subpixel whiskers over more samples and soften each one.
+      m.transparent=true;m.opacity=.31;m.depthWrite=false;m.forceSinglePass=true;m.roughness=.92;
       m.toneMapped=false;
       m.onBeforeCompile=s=>{
         s.uniforms.dusk=light.dusk;
+        s.vertexShader=s.vertexShader.replace('#include <begin_vertex>',
+          '#include <begin_vertex>\ntransformed+=.000108*normal;');
         s.fragmentShader='uniform float dusk;\n'+s.fragmentShader.replace('#include <opaque_fragment>',
           'outgoingLight=mix(vec3(.95,.857,.688),vec3(.48,.359,.238),dusk);\n#include <opaque_fragment>');
       };
@@ -240,8 +250,13 @@ export function fitFurTouch(model,mobile,light){
     if(isFur){
       m.color.setRGB(.90,.87,.85);
       m.side=DoubleSide;
-      // The shader modulates MSAA coverage for each shaft and view angle.
-      m.alphaToCoverage=true;
+      // Draw over the opaque skin with depth testing and normal MSAA.
+      // Blend RGB per sample, leaving canvas alpha intact so the page
+      // background cannot shine through fine fur as the camera turns.
+      obj.renderOrder=1;
+      m.blending=CustomBlending;
+      m.blendSrc=SrcAlphaFactor;m.blendDst=OneMinusSrcAlphaFactor;
+      m.blendSrcAlpha=ZeroFactor;m.blendDstAlpha=OneFactor;
       obj.receiveShadow=false;obj.castShadow=false;
     }
     m.roughness=.91;
@@ -261,8 +276,11 @@ export function fitFurTouch(model,mobile,light){
             '#include <begin_vertex>\ntransformed+=coatPose.x*restOffset+coatPose.y*liftOffset;');
         }
         shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',liftHair+(mobile?'width*=2.1;':''))
-          .replace('#include <skinning_vertex>','#include <skinning_vertex>\ntransformed+=width*strand.z*(1.-.77*t)*broad;');
-        shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
+          .replace('#include <skinning_vertex>',`#include <skinning_vertex>
+            vec3 toEye=cameraPosition-(modelMatrix*vec4(transformed,1.)).xyz;
+            vec3 broad=normalize(cross(toEye*mat3(modelMatrix),shaftAxis)+.000001*across);
+            transformed+=width*strand.z*(1.-.68*t)*broad;`);
+        shader.fragmentShader='varying vec3 fibreAxis;\n'+shader.fragmentShader.replace('#include <normal_fragment_begin>',
           ShaderChunk.normal_fragment_begin.replace('gl_FrontFacing ? 1.0 : - 1.0','1.0'));
       }
       if(facial){
@@ -282,32 +300,54 @@ export function fitFurTouch(model,mobile,light){
       shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+windowBeam+'\nvarying vec2 coatLight;');
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec3 bounced=outgoingLight*vec3(.99,1.0,1.01);
-        float ambient=${isFur?'.75':facial?'.78':'.63'};
+        float ambient=${facial?'.70':'.48'};
         outgoingLight=mix(bounced,diffuseColor.rgb,ambient);
         ${facial?'outgoingLight+=moisture*(.72*reflectedLight.directSpecular+.85*reflectedLight.indirectSpecular);':''}
-        outgoingLight*=mix(vec3(.25,.208,.165),vec3(1.),smoothstep(-.027,.105,roomPt.y));
+        outgoingLight*=mix(vec3(.245,.191,.157),vec3(1.),smoothstep(-.044,.161,roomPt.y));
         outgoingLight*=1.-vec3(.88,.95,1.)*coatLight.x;
-        ${isFur?`
-          float tilt=abs(dot(normal,normalize(vViewPosition)));
-          float velvet=pow(1.-tilt,2.);
-          outgoingLight=outgoingLight*(1.+.085*coatLight.y)+vec3(.047,.031,.019)*velvet;
-          // A fixed alpha would always mask the same samples at the
-          // silhouette and expose a geometric line through the fluffed coat.
-          diffuseColor.a=mix(1.,vColor.a,smoothstep(.22,.67,tilt));`:''}
         // The portrait pigment bypasses the renderer's tone mapping. Relight
         // it in world space so the lamp stays on the right as the cat turns.
         vec3 nWorld=inverseTransformDirection(normal,viewMatrix);
-        float gold=max(0.,dot(nWorld,normalize(vec3(.48,.49,-.67))));
-        float moon=max(0.,dot(nWorld,normalize(vec3(-.72,.39,-.3))));
-        vec3 evening=vec3(.34,.29,.31)+vec3(.48,.27,.11)*gold+vec3(.08,.15,.31)*moon;
-        vec3 day=vec3(.79,.818,.89)+vec3(.31,.26,.15)*beamAt(roomPt);
+        float gold=max(0.,.13+.87*dot(nWorld,normalize(vec3(.81,.5,-.38))));
+        float moon=max(0.,.12+.88*dot(nWorld,normalize(vec3(-.72,.43,-.34))));
+        vec3 evening=vec3(.305,.264,.289)+vec3(.69,.407,.195)*gold+vec3(.115,.196,.355)*moon;
+        // Broad window light and a cooler return from the opposite wall.
+        float wrap=smoothstep(-.73,.96,dot(nWorld,vec3(-.72,.625,-.30)));
+        float windowLight=beamAt(roomPt);
+        vec3 day=vec3(.75,.785,.86)+vec3(.34,.277,.158)*windowLight;
+        day*=mix(vec3(.655,.712,.827),vec3(1.324,1.235,1.138),wrap);
+        float nearSeat=1.-smoothstep(.04,.53,roomPt.y);
+        outgoingLight*=1.-nearSeat*vec3(.25,.29,.31)*(.46-.42*nWorld.y);
         outgoingLight*=mix(day,evening,dusk);
+        ${facial?'':`
+          float facing=clamp(.5+.5*nWorld.y,0.,1.);
+          outgoingLight*=mix(vec3(.55,.565,.622),vec3(1.26,1.23,1.16),facing);`}
+        ${isFur?`
+          vec3 eye=normalize(vViewPosition);
+          float tilt=abs(dot(normal,eye));
+          diffuseColor.a=vColor.a*(1.-.17*tilt);
+          outgoingLight*=1.+.085*coatLight.y;
+          // Broad fibre highlight along the shaft, plus soft transmission
+          // through the backlit tips. Fade both into contact shadows.
+          #if NUM_DIR_LIGHTS > 0
+          vec3 key=directionalLights[0].direction;
+          float catchLight=clamp(.34+.66*dot(normal,key),0.,1.);
+          float silk=1.-pow2(dot(normalize(fibreAxis),normalize(eye+key)));
+          float glint=pow2(pow2(silk))*catchLight;
+          float halo=pow2(1.-tilt)*(.30+.85*catchLight);
+          vec3 tint=mix(vec3(1.,.79,.56),vec3(.32,.27,.25),dusk);
+          outgoingLight+=tint*(.183*halo+.050*glint)*(1.-coatLight.x)
+            *smoothstep(0.,.24,roomPt.y);
+          #endif`:''}
         if(firefly.w>0.){
           vec3 toFly=firefly.xyz-roomPt;
           float light=firefly.w/(1.+12.*dot(toFly,toFly));
           light*=.39+.61*max(0.,dot(nWorld,normalize(toFly)));
           outgoingLight+=light*vec3(.87,.51,.13)*(.19+diffuseColor.rgb);
         }
+        // Roll off the hot side of the orange coat without flattening the shadows.
+        vec3 peak=max(outgoingLight-.61,vec3(0.));
+        outgoingLight-=peak*peak/(peak+.414);
         #include <opaque_fragment>`);
     };
     m.customProgramCacheKey=()=>'mikan-coat-'+[isFur,flexible,facial,muzzle].join('-');

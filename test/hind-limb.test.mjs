@@ -65,6 +65,25 @@ test('a planted hind paw stays fixed while the hip turns and the knee yields',()
   }
 });
 
+test('the walking hock rolls past planted toes before the leg swings',()=>{
+  for(const k of [1,-1]){
+    const {solve,check}=limb(k);
+    const toes=new Vector3(k*.068,.018,-.14);
+    let height;
+    for(let i=0;i<=40;i++){
+      const hip=new Vector3(k*.051,.226,-.202+i*.003);
+      const leg=solve({hip,toes,weight:1,stride:1});
+      check(leg,1);
+      assert.ok(leg.toes.equals(toes)&&leg.stifle.z>leg.hock.z);
+      if(i===0){
+        height=leg.hock.y;
+        assert.ok(leg.hock.z<toes.z-.032);
+      }
+      if(i===40)assert.ok(leg.hock.z>toes.z&&leg.hock.y>height+.01);
+    }
+  }
+});
+
 test('the first crouching step keeps the hock off the cushion and the toes unlocked',()=>{
   for(const k of [1,-1]){
     const {bind,solve,check}=limb(k);
