@@ -19,7 +19,7 @@ const viewToggle=$('switch-view');
 const viewKeys=['front','side','rear','overhead','face','home'];
 const viewButtons=[...document.querySelectorAll('[data-view]')];
 const modeButtons=[...document.querySelectorAll('[data-mode]')];
-let lastPat=null,dragStart=null,offerOnRest=false;
+let lastPat=null,dragStart=null,offerOnRest=false,offerFrame=0;
 let evening=false;
 function hoverSpot(key=''){
   if((surface.dataset.spot||'')===key)return;
@@ -68,7 +68,7 @@ function cameraReleased(){
   room.classList.remove('dragging');
 }
 function resetInput(){
-  offerOnRest=false;hoverSpot();
+  cancelOffer();hoverSpot();
   reactions.release();pet.reset();scene?.release();scene?.clearHand();touches.clear();cameraReleased();
 }
 function setMode(next){
@@ -102,6 +102,19 @@ function callCat(){
   if(!scene)return;
   scene.call();pet.callSound();
 }
+function cancelOffer(){
+  offerOnRest=false;
+  if(offerFrame)cancelAnimationFrame(offerFrame);
+  offerFrame=0;
+}
+// The hand path is projected into screen coordinates. Sample it after the
+// camera arrives, and let a new touch or a manual orbit take precedence.
+function offerWhenFramed(){
+  offerFrame=0;
+  if(scene.getView()==='free'||scene.isMoving())return;
+  if(!scene.getCamera().settled)offerFrame=requestAnimationFrame(offerWhenFramed);
+  else if(scene.getPose().attentive)pet.startGesture(true);
+}
 function offer(){
   if(!scene)return;
   setMode('pet');
@@ -112,7 +125,7 @@ function offer(){
   }
   if(scene.getPose().asleep)scene.call(true);
   if(['home','rear','overhead','free'].includes(scene.getView())){
-    scene.setView('front',true);
+    scene.setView('front',reduced.matches,true);
   }
   surface.focus({preventScroll:true});
   const {phase,attentive,heading}=scene.getPose();
@@ -122,7 +135,7 @@ function offer(){
     reactions.react(offerOnRest?'等她趴稳再伸手':'她走近时，手会伸到她脸旁','action');
     return;
   }
-  pet.startGesture(true);
+  offerWhenFramed();
 }
 function fingerPair(){
   const [a,b]=touches.values();
@@ -231,7 +244,7 @@ const pet=attachPetting({
   },
   onSample(s){
     if(!scene)return;
-    if(s.within)offerOnRest=false;
+    if(s.within)cancelOffer();
     scene.offerHand(s.within?s.near:null,s);
     if(!s.within || !s.hit){scene.release();return}
     if(!s.down&&(s.gesture==='stroke'||s.gesture==='scratch'))reactions.contact(false);
@@ -412,11 +425,11 @@ async function loadCat(){
       onPhase(phase,heading){
         syncNap();
         if(phase==='wake'&&scene.getView()==='home'){
-          scene.setView('front',reduced.matches);pet.followView(4000);
+          scene.setView('front',reduced.matches,true);pet.followView(4000);
         }else if(phase==='approach'){
           if(['front','face','side','home'].includes(scene.getView()))pet.greet(heading);
         }else if(phase==='settle')pet.endGreeting();
-        else if(phase==='idle'&&offerOnRest&&!scene.isMoving()){offerOnRest=false;pet.startGesture(true)}
+        else if(phase==='idle'&&offerOnRest&&!scene.isMoving()){offerOnRest=false;offerWhenFramed()}
         else if(phase==='stretch'||phase==='wash')pet.makeRoom();
         else if(phase==='greet')reactions.clear();
         else if(phase==='wake'||phase==='walk')pet.followView(4000);

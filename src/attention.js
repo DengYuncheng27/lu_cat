@@ -1,6 +1,55 @@
-import {Vector3, MathUtils} from 'three';
+import {Vector3, Quaternion, Euler, MathUtils} from 'three';
 
 const {damp,clamp,smoothstep}=MathUtils;
+
+// Track in world space. The body can turn under the head as the hind feet
+// catch up. A minimum sight distance prevents a sudden turn when the ball
+// passes directly beneath the chin.
+export function followBall({head,neck,earL,earR}){
+  const point=new Vector3(),angles=new Euler(0,0,0,'YXZ');
+  const headWorld=new Quaternion(),target=new Quaternion(),parent=new Quaternion();
+  const correction=new Quaternion(),partial=new Quaternion();
+  let yaw=0,pitch=0,weight=0,following=false;
+  return (dt,play,look,awake)=>{
+    const chasing=play?.chasing&&play.phase!=='stop';
+    const release=play?.phase==='strike'?smoothstep(2.24-play.age,0,.84):1;
+    const begin=chasing&&!following;
+    following=chasing;
+    weight=damp(weight,chasing?awake*release:0,chasing?9:12,dt);
+    if(!play||weight<.001){weight=0;following=false;return}
+    const {route,ball}=play;
+    head.getWorldPosition(point);
+    head.getWorldQuaternion(headWorld);
+    angles.setFromQuaternion(headWorld,'YXZ');
+    if(begin){yaw=angles.y;pitch=angles.x}
+    const dx=ball.x-point.x,dz=ball.z-point.z;
+    const azimuth=Math.atan2(dx,Math.max(.49,dz));
+    const down=Math.atan2(point.y-.20-ball.height,Math.max(.52,Math.hypot(dx,dz)));
+    // Her shoulders are still facing the toy as she pushes up, even if
+    // the haunches are opening out from a diagonal sleeping position.
+    const axis=route.yaw-.68*route.lift*smoothstep(route.cycle??0,0,1.39);
+    const pan=axis+clamp((azimuth-axis)*.91,-.99,1.04);
+    yaw+=clamp(damp(yaw,pan,10,dt)-yaw,-3.24*dt,3.24*dt);
+    pitch+=clamp(damp(pitch,clamp(.84*down,.025,.77),8,dt)-pitch,-2.15*dt,2.15*dt);
+    // A third of the correction goes into the neck. This lets the muzzle
+    // travel on an arc as the remaining rotation settles at the skull.
+    target.setFromEuler(angles.set(pitch,yaw,.43*angles.z-.045*(yaw-axis)));
+    target.slerp(headWorld,1-weight);
+    correction.copy(target).multiply(headWorld.invert());
+    partial.identity().slerp(correction,.35);
+    neck.parent.getWorldQuaternion(parent);
+    partial.multiply(parent).premultiply(parent.invert());
+    neck.quaternion.premultiply(partial);
+    head.parent.getWorldQuaternion(parent);
+    head.quaternion.copy(parent.invert().multiply(target));
+    const ear=clamp(azimuth-axis,-1,1)*weight;
+    earL.rotateY(ear*(ear>0?.21:.08));
+    earR.rotateY(ear*(ear<0?.21:.08));
+    look.weight=Math.max(look.weight,weight);
+    look.x=MathUtils.lerp(look.x,.54*(azimuth-yaw)+.067*ear,weight);
+    look.y=MathUtils.lerp(look.y,.54*(pitch-down)-.033,weight);
+  };
+}
 
 // Resolve the fingertip against a plane just in front of the resting muzzle.
 // Use one stable reference for all the motors so the eyes never chase their

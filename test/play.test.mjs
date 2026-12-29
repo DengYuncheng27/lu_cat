@@ -1,6 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {createPlay,contactTime,watchWindow} from '../src/play.js';
+import {sampleVisit} from '../src/companion.js';
 
 const paw={x:-.51,z:.76};
 function until(play,goal,fps=60){
@@ -13,6 +14,68 @@ function until(play,goal,fps=60){
   assert.fail('did not finish '+play.state.phase);
 }
 const atRest=s=>s.phase==='rest';
+
+test('the greeting keeps its new footholds when she folds down, even if interrupted',()=>{
+  const play=createPlay(paw),life={heading:1,weight:1},route=play.state.route;
+  let landing=0,last=0;
+  for(let i=0;i<=1570;i++){
+    life.pose=sampleVisit(i/100);
+    play.approach(life,4.64);
+    if(life.pose.backRight>0)assert.ok(life.step);
+    assert.ok(route.z>=last&&route.z-last<.01);
+    if(i===983)landing=route.z;
+    if(i>=983)assert.equal(route.z,landing);
+    last=route.z;
+  }
+  assert.ok(landing>.30);
+  for(const weight of [.85,.25,0]){
+    life.weight=weight;
+    play.approach(life,4.64);
+    assert.equal(route.z,landing);
+  }
+  play.goTo(-1.4);
+  play.update(1/60);
+  assert.equal(route.z,landing);
+  assert.equal(until(play,atRest).route.z,0);
+});
+
+test('a nap offered mid-step keeps the distance already travelled',()=>{
+  for(const t of [8.52,9.45]){
+    const play=createPlay(paw),life={pose:sampleVisit(t),weight:1,heading:-.8};
+    play.approach(life,4.64);
+    const {x,z}=play.state.route;
+    assert.ok(z>0&&z<.36);
+    for(const weight of [.9,.36,0]){
+      life.weight=weight;
+      play.approach(life,4.64);
+      assert.equal(play.state.route.x,x);
+      assert.equal(play.state.route.z,z);
+    }
+  }
+});
+
+test('an unattended ball stays put until a passing paw brushes it',()=>{
+  const play=createPlay(paw),b=play.state.ball,original={...b};
+  play.goTo(2.5);
+  play.nudge({x:0,y:.18,z:0});
+  play.update(1);
+  assert.deepEqual(b,original);
+  play.nudge({x:b.x-.05,y:.15,z:b.z-.29});
+  play.update(.16);
+  assert.ok(b.z>original.z&&b.height>0);
+  until(play,atRest);
+  assert.equal(b.height,0);
+});
+
+test('stopping mid-swipe lowers the paw before resting and prevents a phantom strike',()=>{
+  const play=createPlay(paw);
+  play.chase();
+  const s=until(play,s=>s.phase==='strike'&&s.age>.34),still={...s.ball};
+  play.cancel();play.update(.1);
+  assert.ok(s.swipe>0&&s.swipe<1);
+  until(play,atRest);
+  assert.deepEqual(s.ball,still);
+});
 
 test('waits for waking and grooming to finish before moving, and clamps both ends',()=>{
   const play=createPlay(paw);
