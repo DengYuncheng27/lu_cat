@@ -145,11 +145,22 @@ test('the hips follow the chest up and fold first without retracing the greeting
       assert.ok(p[key]>=prev[key],key+' reversed');
       if(i>=980)assert.equal(p[key],1);
     }
-    if(i>=980)assert.equal(p.liftL+p.liftR,0);
+    // Stay planted throughout the greeting. On the way down, move each
+    // forepaw to its resting spot before the chest reaches the cushion.
+    if(i>=980&&i<=1403)assert.equal(p.liftL+p.liftR,0);
+    if(i>=1403){
+      assert.equal(p.liftL*p.liftR,0);
+      for(const side of ['L','R']){
+        const braced=p['braced'+side];
+        assert.ok(braced<=prev['braced'+side]);
+        assert.equal(midStep(braced),p['lift'+side]>0);
+      }
+    }
     if(i>=815&&i<=955)assert.ok(p.follow<=p.forward);
     prev=p;
   }
   for(const key of channels)assert.equal(prev[key],0);
+  assert.equal(prev.bracedL+prev.bracedR+prev.liftL+prev.liftR,0);
 });
 
 test('sleep interrupts any visit smoothly, without replaying an old greeting',()=>{

@@ -471,6 +471,8 @@ export async function mountCatScene(canvas,options={}){
     if((state.phase==='walk'&&!state.chasing)||rig.state.weight){
       play.nudge(rig.bones.pawL.getWorldPosition(local));
       play.nudge(rig.bones.pawR.getWorldPosition(local));
+      // The unfurling tail sometimes sweeps the yarn as she settles down.
+      for(let i=3;i<rig.tail.length;i++)play.nudge(local.setFromMatrixPosition(rig.tail[i].matrixWorld));
     }
     cameraStep(dt);toy.update(dt,camera);
   }

@@ -17,8 +17,8 @@ const end=stages.at(-1)[0];
 export function sampleVisit(t,out={}){
   // Unload one wrist, reach, then put weight on it to free the other.
   out.brace=pulse(t,.74,1.3,1.56,2.19);
-  out.stretch=pulse(t,1.35,2.55,2.71,3.64);
-  out.arch=pulse(t,1.68,2.56,2.74,3.63);
+  out.stretch=pulse(t,1.38,2.46,3.02,3.72);
+  out.arch=pulse(t,1.03,2.13,3.13,4.05);
   out.sit=pulse(t,3.15,4.62,7.78,8.91);
   const reachL=ramp(t,1.05,1.66),reachR=ramp(t,1.73,2.36);
   const plantL=ramp(t,3.16,3.77),plantR=ramp(t,3.82,4.43);
@@ -35,7 +35,7 @@ export function sampleVisit(t,out={}){
     out.dab+=pulse(a,.153,.297,.346,.536);
   }
   out.stand=pulse(t,7.78,8.91,13.66,15.34);
-  out.hips=pulse(t,8.03,8.95,13.32,14.58);
+  out.hips=pulse(t,7.84,8.95,13.32,14.58);
   out.notice=pulse(t,7.16,7.88,8.26,9.44);
   // Each hind paw moves just ahead of the forepaw on its own side. The
   // shoulders lead the pelvis between steps. Keep all four new footholds.
@@ -47,8 +47,13 @@ export function sampleVisit(t,out={}){
   out.follow=.45*ramp(t,8.21,9.09)+.55*ramp(t,8.82,9.8);
   out.plantL=plantL*(1-out.left);
   out.plantR=plantR*(1-out.right);
-  out.liftL=.64*arc(reachL)+arc(plantL)+arc(out.left);
-  out.liftR=.61*arc(reachR)+arc(plantR)+arc(out.right);
+  // Stand with the wrists under the shoulders. Place each paw farther
+  // forward again before resting the chin between them.
+  const foldL=ramp(t,14.03,14.61),foldR=ramp(t,14.65,15.21);
+  out.bracedL=out.left*(1-foldL);
+  out.bracedR=out.right*(1-foldR);
+  out.liftL=.64*arc(reachL)+arc(plantL)+arc(out.left)+.47*arc(foldL);
+  out.liftR=.61*arc(reachR)+arc(plantR)+arc(out.right)+.42*arc(foldR);
   out.rest=pulse(t,13.65,14.94,15.03,15.64);
   out.focus=1-ramp(t,14.95,15.69);
   out.soft=out.stretch*.75+out.bow*.41+out.lick*.58+out.rest*.69;
