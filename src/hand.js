@@ -41,7 +41,7 @@ export function attachPetting({
 
   const sounds = createPetSounds(!!option(soundEnabled), isAsleep);
   let disposed = false;
-  let pointer = null, target = null, tip = null, contactPart = null;
+  let pointer = null, target = null, tip = null, contactPart = null, resting = null;
   let keyboard = null, raf = 0, timer = 0, lastFrame = 0, lastMove = 0, lastStroke = -Infinity;
   let pressure = 0, warmth = 0, speed = 0, heading = 0, followUntil = 0;
   let scratchUntil = 0, scratchBeat = 0, lastEmitted = -Infinity, sampleActive = false;
@@ -116,6 +116,7 @@ export function attachPetting({
     if (active !== null && surface.hasPointerCapture(active)) surface.releasePointerCapture(active);
   }
   function reset() {
+    resting = null;
     releasePointer();
     lift();
     tip = null;
@@ -181,15 +182,15 @@ export function attachPetting({
     e.preventDefault();
     startGesture(e.code==='KeyN');
   }
-  function startGesture(still) {
+  function startGesture(still,invitation=0) {
     if (!canPet() || pointer !== null) return;
-    sounds.wake();
-    const offered=still?getRestPoint?.():null;
+    if (!invitation) sounds.wake();
+    const offered=still?getRestPoint?.(invitation):null;
     const path = still?(offered?[offered,offered]:null):getStrokePath?.();
     if (!path || path.length < 2) return;
     const now = performance.now();
     aim(asScreen(...path[0]), now, true);
-    keyboard = { start: now, path, duration:still?3600:1000 };
+    keyboard = { start: now, path, duration:still?3600:1000, invitation };
   }
   function keyboardStep(now) {
     const { start, path, duration } = keyboard;
@@ -200,7 +201,7 @@ export function attachPetting({
     const at = asScreen(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f);
     target = at;
     lastMove = now;
-    if (progress === 1) lift();
+    if (progress === 1 && !keyboard.invitation) lift();
   }
   function frame(now) {
     raf = 0;
@@ -291,6 +292,7 @@ export function attachPetting({
       const touchPhase = clamp((now - partPressAt) / 250, 0, 1);
       onHand({
         ...position(fur), part: inAir ? edge.part : fur.part, visible: true,
+        invitation: !!keyboard?.invitation,
         inAir: !!inAir, down: !!press, underChin: !!press?.chin, quiet,
         speed, gesture, pressure, scratchBeat, tap: Math.sin(touchPhase * Math.PI),
         heading: now - lastMove < 140 ? heading : 0,
@@ -304,11 +306,35 @@ export function attachPetting({
     else if (press || (target && (now - lastMove < 4200 || now < followUntil || affection > .005)) || lingering > 0) schedule(54);
   }
 
-  function followView() {
+  function followView(duration=850) {
     if (!target) return;
     offer = null;
-    followUntil = performance.now() + 850;
+    followUntil = performance.now() + duration;
     schedule();
+  }
+  function makeRoom() {
+    if (!target || pointer !== null || performance.now()-lastMove < 400) return;
+    resting = target;
+    lift();
+  }
+  function greet(side) {
+    // A hand within reach stays exactly where the visitor left it. Give a
+    // moving hand or a held button priority over the suggested resting point.
+    if (target && (pointer !== null || performance.now()-lastMove < 400 ||
+                   sampleAt(target)?.near?.reach > .24)) {
+      followView(3600);
+      return;
+    }
+    const near=resting && sampleAt(resting)?.near;
+    if (!target && near?.reach > .35 && Math.abs(near.horizontal) > .75 && canPet()) {
+      aim(resting,performance.now(),true);
+      followView(4700);
+    } else startGesture(true,side<0?-1:1);
+    resting=null;
+  }
+  function endGreeting() {
+    if (keyboard?.invitation) lift();
+    else followView(2400);
   }
   function measure() {
     surfaceWidth = surface.clientWidth; surfaceHeight = surface.clientHeight;
@@ -327,7 +353,7 @@ export function attachPetting({
   window.addEventListener('blur', reset, { signal });
   document.addEventListener('visibilitychange', () => { if (document.hidden) reset(); }, { signal });
   return {
-    setSound: sounds.setEnabled, callSound: sounds.call, reset, followView, startGesture,
+    setSound: sounds.setEnabled, callSound: sounds.call, reset, followView, startGesture, makeRoom, greet, endGreeting,
     destroy() {
       disposed = true;
       reset();

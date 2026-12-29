@@ -1,0 +1,119 @@
+import {test} from 'node:test';
+import assert from 'node:assert/strict';
+import {createCompanion,sampleVisit} from '../src/companion.js';
+
+function click(cat,side=1){
+  cat.touch({gesture:'press'},side);
+  cat.update(.08);
+  cat.touch({gesture:'tap'},side);
+}
+
+test('three contacts wake her, not the release or a hand held still',()=>{
+  const cat=createCompanion();
+  assert.equal(cat.state.phase,'sleep');
+  cat.touch({gesture:'hover'},1);
+  assert.equal(cat.update(.1).ear,0);
+  click(cat,-1);
+  assert.equal(cat.state.earSide,-1);
+  assert.ok(cat.state.ear>.9);
+  for(let i=0;i<36;i++){
+    cat.touch({gesture:'hold'},1);
+    cat.update(.08);
+  }
+  assert.equal(cat.state.touches,1);
+  click(cat);
+  assert.equal(cat.state.touches,2);
+  assert.ok(cat.state.asleep);
+  click(cat);
+  assert.equal(cat.state.phase,'wake');
+});
+
+test('slow strokes accumulate distance, small tremors and old touches do not',()=>{
+  const cat=createCompanion();
+  const brush=(count,dx)=>{
+    for(let i=0;i<count;i++){
+      cat.update(.025);
+      cat.touch({gesture:'stroke',dx},1);
+    }
+  };
+  click(cat);
+  cat.update(6);
+  brush(20,.0003);
+  assert.equal(cat.state.touches,0);
+  brush(12,.0025);
+  brush(45,.007);
+  assert.equal(cat.state.touches,1);
+  brush(24,-.007);
+  assert.equal(cat.state.touches,2);
+  brush(24,.007);
+  assert.equal(cat.state.phase,'wake');
+});
+
+test('a press followed by a drag is one stroke, a new short pass is a second',()=>{
+  const cat=createCompanion();
+  cat.touch({gesture:'press'},1);
+  for(let i=0;i<25;i++){
+    cat.update(.04);
+    cat.touch({gesture:'stroke',dx:.011},1);
+  }
+  assert.equal(cat.state.touches,1);
+  cat.update(.5);
+  cat.touch({gesture:'stroke',dx:.05},1);
+  assert.equal(cat.state.touches,2);
+});
+
+test('a visit runs once, keeps one forepaw down, then restores ordinary play',()=>{
+  for(const rate of [10,60]){
+    const cat=createCompanion(),seen=new Set();
+    cat.wake();
+    let licks=0,out=false;
+    for(let i=0;i<17*rate;i++){
+      const s=cat.update(1/rate);
+      seen.add(s.phase);
+      const p=s.pose;
+      if(p.tongue>.2&&!out)licks++;
+      out=p.tongue>.2;
+      if(out)assert.ok(p.wash>.95);
+      assert.ok(!(p.liftR&&(p.liftL||p.wash)));
+      assert.ok(p.sit+p.stand<=1.000001);
+      assert.ok(Object.values(p).every(Number.isFinite));
+      if(s.phase==='wash')assert.equal(cat.wake(),false);
+    }
+    assert.deepEqual([...seen],['wake','stretch','sit','wash','walk','approach','greet','settle','idle']);
+    assert.equal(licks,3);
+    assert.ok(cat.state.attentive);
+    assert.equal(cat.state.weight,0);
+    cat.update(90);
+    cat.interest();
+    assert.equal(cat.update(15).phase,'idle');
+    assert.equal(cat.update(86).phase,'sleep');
+  }
+});
+
+test('sleep interrupts any visit smoothly, without replaying an old greeting',()=>{
+  for(const t of [1.9,4,5.6,8.4,9.55,11.7,14.8]){
+    const cat=createCompanion();
+    cat.wake();
+    cat.update(t);
+    cat.sleep();
+    const s=cat.update(.2);
+    assert.equal(s.phase,'sleep');
+    assert.ok(s.weight>0&&s.weight<1);
+    assert.deepEqual(s.pose,sampleVisit(t));
+    cat.update(1.5);
+    assert.equal(s.weight,0);
+    assert.equal(s.progress,0);
+    assert.ok(cat.wake());
+    assert.equal(s.phase,'wake');
+  }
+});
+
+test('reduced motion and the explicit hand shortcut skip the large movements',()=>{
+  for(const quiet of [true,false]){
+    const cat=createCompanion(quiet);
+    cat.wake(!quiet);
+    assert.equal(cat.update(5.4).phase,'idle');
+    assert.equal(cat.state.weight,0);
+    assert.ok(cat.state.attentive);
+  }
+});

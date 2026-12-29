@@ -140,7 +140,7 @@ export async function mountCatScene(canvas,options={}){
   faceTarget.y+=height*.015;
   const frontDirection=new T.Vector3(...(rigProfile.forward||[0,0,1])).transformDirection(model.matrixWorld);
   const headWidth=Math.max(.32,(headSpan?.x||size.x*.40)*scale);
-  const handZone=createHandZone(canvas,camera,model,rigProfile,(x,y)=>hit(x,y,true),headSpace);
+  const handZone=createHandZone(canvas,camera,model,rigProfile,(x,y)=>hit(x,y,true),headSpace,rig.motion);
   scene.add(camera);
   const hand=__DEMO_CAT__?null:createReach(handModel,rig,camera,scale,mobile);
   const clearHand=()=>{rig.offerHand(null);hand?.set(null)};
@@ -185,17 +185,27 @@ export async function mountCatScene(canvas,options={}){
     width=nextW;viewH=nextH;dpr=nextDpr;renderer.setDrawingBufferSize(width,viewH,dpr);
     camera.aspect=width/viewH;camera.updateProjectionMatrix();screenEpoch++;hitCache=null;
   }
+  const baseline=target.clone(),tracking=new T.Vector3();
   function cameraStep(dt,immediate=false){
     const f=immediate?1:1-Math.exp(-dt*9);
+    const {weight,pose}=rig.state;
+    const sit=weight*(pose.sit||0),walk=weight*(pose.stand||0);
     if(framing==='face'){
-      desiredTarget.copy(faceTarget);
+      desiredTarget.copy(faceTarget).add(rig.motion);
       desiredTarget.y-=rig.state.nap*scale*.046;
       desiredTarget.z+=rig.state.nap*scale*.045;
       desiredTarget.x+=rig.state.nap*scale*.014;
+      desiredTarget.y-=weight*pose.wash*scale*.021;
+    }else{
+      desiredTarget.copy(baseline);
+      tracking.set(rig.motion.x*.59,scale*(.067*sit+.041*walk),rig.motion.z*.61);
+      desiredTarget.add(tracking);
     }
     target.lerp(desiredTarget,f);
     yaw+=(desiredYaw-yaw)*f;pitch+=(desiredPitch-pitch)*f;
-    radius+=(fit()-radius)*(immediate?1:1-Math.exp(-dt*10));
+    const room=framing==='face'?1+.12*pose.wash*weight:activeView==='front'?
+      1+(.46*sit+.32*walk)*Math.cos(pitch):1;
+    radius+=(fit()*room-radius)*(immediate?1:1-Math.exp(-dt*10));
     const flat=radius*Math.cos(pitch);
     camera.position.set(target.x+Math.sin(yaw)*flat,target.y+Math.sin(pitch)*radius,target.z+Math.cos(yaw)*flat);
     camera.lookAt(target);camera.updateMatrixWorld();rig.watch.frame(camera);
@@ -203,7 +213,7 @@ export async function mountCatScene(canvas,options={}){
   function setView(key,instant=false){
     const pose=views[key];if(!pose)return false;
     clearHand();
-    framing=key==='face'?'face':'body';desiredTarget.copy(framing==='face'?faceTarget:key==='side'?profileTarget:overviewTarget);
+    framing=key==='face'?'face':'body';baseline.copy(key==='side'?profileTarget:overviewTarget);
     desiredYaw=yaw+T.MathUtils.euclideanModulo(pose[0]-yaw+Math.PI,TAU)-Math.PI;
     desiredPitch=pose[1];zoomLevel=1;activeView=key;
     if(instant)cameraStep(0,true);
@@ -213,7 +223,7 @@ export async function mountCatScene(canvas,options={}){
     clearHand();
     const factor=4.35/Math.max(265,Math.min(width,viewH));
     desiredYaw-=dx*factor;desiredPitch=clamp(desiredPitch+dy*factor,minPitch,maxPitch);
-    if(activeView==='side')desiredTarget.copy(overviewTarget);
+    if(activeView==='side')baseline.copy(overviewTarget);
     if(activeView!=='free'){activeView='free';onCameraChange('free')}hitCache=null;
   }
   function zoom(delta){zoomLevel=clamp(zoomLevel*Math.exp(clamp(delta,-240,240)*.0011),.62,1.48);hitCache=null}
@@ -275,10 +285,11 @@ export async function mountCatScene(canvas,options={}){
     return fallback;
   }
   const info={type:'WebGL',triangles:rig.triangles,bones:rig.boneCount,meshes:rig.renderMeshes.length,clips:rig.animationNames,frames:0};
+  let phase=rig.state.phase;
   function tick(stamp){
     if(disposed)return;
     frame=requestAnimationFrame(tick);
-    if(document.hidden||(mobile&&options.isPaused?.())){lastTimestamp=0;return}
+    if(document.hidden||options.isPaused?.()){lastTimestamp=0;return}
     const interval=stamp-lastTimestamp;
     if(lastTimestamp&&interval<15)return;
     // Keep the cheek response in time with the pointer down to 10 fps.
@@ -287,6 +298,10 @@ export async function mountCatScene(canvas,options={}){
     if(lastTimestamp&&budget?.sample(interval))resize();
     lastTimestamp=stamp;
     rig.update(dt);cameraStep(dt);
+    if(phase!==rig.state.phase){
+      phase=rig.state.phase;
+      options.onPhase?.(phase,rig.state.heading);
+    }
     const updatedSurface=hand?.update(dt);
     const refresh=budget?.shadow(stamp,updatedSurface);
     if(!mobile||refresh==='seat')shadows.update();
@@ -294,7 +309,7 @@ export async function mountCatScene(canvas,options={}){
     renderer.render(scene,camera);info.frames++;
   }
   resize();if(camera.aspect<.9&&!rigProfile.views?.front){desiredYaw=yaw=.39}
-  cameraStep(0,true);rig.update(0);shadows.update();
+  rig.update(0);cameraStep(0,true);shadows.update();
   // Compile and upload the first-person materials behind the near plane
   // during loading. The first brush shouldn't have to wait for a shader.
   if(hand){hand.root.position.z=.4;hand.root.visible=true}

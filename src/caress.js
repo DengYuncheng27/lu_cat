@@ -70,7 +70,7 @@ export function createCaress(model,bones,profile={},onReaction=()=>{},quiet=fals
     }
     let age=time-start;
     if(state.phase==='sniff'&&age>=.53){state.phase='lean';start=time;age=0}
-    if(state.phase==='lean'&&age>=.68){state.phase='rub';start=time;age=0;onReaction('她把脸颊贴上来，沿着手掌蹭了一下')}
+    if(state.phase==='lean'&&age>=.68){state.phase='rub';start=time;age=0;onReaction('她把脸颊贴上来，沿着手掌蹭了一下','action')}
     if(state.phase==='rub'&&age>=1.11){finish(time,false);age=0}
     let reachTarget=0,pressTarget=0,slideTarget=0,sniffTarget=0,toward=0;
     if(state.phase==='sniff'){

@@ -5,7 +5,7 @@ const facialParts=new Set(['head','nose','chin','cheekL','cheekR']);
 
 // The reach zone is anchored to the resting muzzle, so that leaning into an
 // offered hand never drags the target along with the head that is pursuing it.
-export function createHandZone(canvas,camera,model,profile,hit,head) {
+export function createHandZone(canvas,camera,model,profile,hit,head,motion) {
   const t=profile.targets;
   if(!t?.cheekL||!t.cheekR||!t.nose)return {probe:()=>null,restPoint:()=>null};
   const world=point=>model.localToWorld(new Vector3(...point));
@@ -21,7 +21,9 @@ export function createHandZone(canvas,camera,model,profile,hit,head) {
   const direction=new Vector3(),ray=new Raycaster(),ndc=new Vector2(),plane=new Plane();
   const point=new Vector3(),offset=new Vector3(),cameraRight=new Vector3(),camUp=new Vector3();
   const projected=new Vector3(),rim=new Vector3();
+  const resting=center.clone();
   function metrics(){
+    center.copy(resting).add(motion);
     const rect=canvas.getBoundingClientRect();
     cameraRight.setFromMatrixColumn(camera.matrixWorld,0);
     camUp.setFromMatrixColumn(camera.matrixWorld,1);
@@ -64,19 +66,22 @@ export function createHandZone(canvas,camera,model,profile,hit,head) {
       reach:clamp((2.13-distance)/.88,0,1),speedScale:rect.height/pixelWidth,
       faceScale:pixelWidth,contact:!!surfaceHit};
   }
-  function restPoint(){
+  function restPoint(preferred=1){
     const m=metrics();if(!m)return null;
     let fallback=null;
-    // Pick open air next to an accessible cheek. This also works for the
-    // keyboard when a shoulder or ear occludes the first candidate.
-    for(const distance of [1.54,-1.54,1.36,-1.36,1.02,-1.02,0]){
-      const x=m.cx+distance*m.pixelWidth,y=m.cy+.46*m.pixelWidth;
-      const surface=hit(x,y),near=probe(x,y,surface);
-      if(!near)continue;
-      if(!surface)return {x,y};
-      if(!fallback)fallback={x,y};
+    // Stay on the visitor's side if either the cheek or the space by the
+    // whiskers is reachable. A shoulder may be behind one cheek.
+    for(const side of preferred<0?[-1,1]:[1,-1]){
+      for(const [dx,dy] of [[1.48,.36],[1.36,-.08],[1.18,.08],[1,.26]]){
+        const x=m.cx+side*dx*m.pixelWidth,y=m.cy+dy*m.pixelWidth;
+        const surface=hit(x,y),near=probe(x,y,surface);
+        if(!near)continue;
+        if(!surface)return {x,y};
+        if(!fallback)fallback={x,y};
+      }
+      if(fallback)return fallback;
     }
-    return fallback;
+    return null;
   }
   return {probe,restPoint};
 }

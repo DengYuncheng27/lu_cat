@@ -18,7 +18,7 @@ const compact=matchMedia('(max-width:800px), (max-width:1024px) and (max-height:
 const viewToggle=$('switch-view');
 const viewButtons=[...document.querySelectorAll('[data-view]')];
 const modeButtons=[...document.querySelectorAll('[data-mode]')];
-let lastPat=null,dragStart=null;
+let lastPat=null,dragStart=null,offerOnRest=false;
 try{sound=localStorage.getItem('at-home-petting.sound')==='on'}catch{}
 
 const reactions=createReactions(text=>{
@@ -28,7 +28,7 @@ const reactions=createReactions(text=>{
 });
 function hint(){
   $('tip-text').textContent=mode==='orbit'?'拖动环看 · 滚轮缩放':
-    scene?.getPose().asleep?'轻唤一声，或点点鼻尖叫醒她':
+    scene?.getPose().asleep?'她睡着了，轻轻摸她几下':
     compact.matches?'单指抚摸 · 双指环看或缩放':
     scene?.getView()==='rear'?'顺着后背摸摸她，试试碰一下尾尖':
     scene?.getView()==='overhead'?'从肩膀顺着后背慢慢摸':
@@ -44,6 +44,7 @@ function cameraReleased(){
   room.classList.remove('dragging');
 }
 function resetInput(){
+  offerOnRest=false;
   reactions.release();pet.reset();scene?.release();scene?.clearHand();touches.clear();cameraReleased();
 }
 function setMode(next){
@@ -73,11 +74,18 @@ function callCat(){
 function offer(){
   if(!scene)return;
   setMode('pet');
-  if(scene.getPose().asleep)scene.call();
+  if(scene.getPose().asleep)scene.call(true);
   if(['rear','overhead','free'].includes(scene.getView())){
     scene.setView('front',true);selectedView('front');
   }
   surface.focus({preventScroll:true});
+  const {phase,attentive,heading}=scene.getPose();
+  if(!attentive){
+    if(phase==='approach')pet.greet(heading);
+    else if(phase==='settle')offerOnRest=true;
+    reactions.react(offerOnRest?'等她趴稳再伸手':'她走近时，手会伸到她脸旁','action');
+    return;
+  }
   pet.startGesture(true);
 }
 function fingerPair(){
@@ -167,8 +175,8 @@ const pet=attachPetting({
   isAsleep:()=>!!scene?.getPose().asleep,
   getAffection:()=>scene?.getNuzzle().amount||0,
   getChin:()=>scene?.chinPoint(),
-  getRestPoint(){
-    const p=scene?.handRestPoint();
+  getRestPoint(side){
+    const p=scene?.handRestPoint(side);
     if(!p)return null;
     const r=surface.getBoundingClientRect();
     return [(p.x-r.left)/r.width,(p.y-r.top)/r.height];
@@ -181,6 +189,7 @@ const pet=attachPetting({
   },
   onSample(s){
     if(!scene)return;
+    if(s.within)offerOnRest=false;
     scene.offerHand(s.within?s.near:null,s);
     if(!s.within || !s.hit){scene.release();return}
     if(!s.down&&(s.gesture==='stroke'||s.gesture==='scratch'))reactions.contact(false);
@@ -335,13 +344,22 @@ async function loadCat(){
         const pct=Math.min(100,Math.floor(loaded/bytes*100));
         if(progress.hasAttribute('value')&&progress.value===pct)return;
         progress.value=pct;
-        label.textContent=pct===100?'午后正在伸懒腰…':'正在载入橘猫 · '+pct+'%';
+        label.textContent=pct===100?'嘘，她睡着了…':'正在载入橘猫 · '+pct+'%';
+      },
+      onPhase(phase,heading){
+        if(phase==='approach'){
+          if(['front','face','side'].includes(scene.getView()))pet.greet(heading);
+        }else if(phase==='settle')pet.endGreeting();
+        else if(phase==='idle'&&offerOnRest){offerOnRest=false;pet.startGesture(true)}
+        else if(phase==='stretch'||phase==='wash')pet.makeRoom();
+        else if(phase==='greet')reactions.clear();
+        else if(phase==='wake'||phase==='walk')pet.followView(4000);
       },
       onReaction:(text,kind)=>{
         if(kind==='action')syncNap();
         reactions.react(text,kind);
       }});
-    scene.resize();scene.setView('front',true);selectedView('front');
+    scene.resize();scene.setView('front',true);selectedView('front');syncNap();
     room.dataset.scene='cat3d';room.classList.add('ready');$('loading').hidden=true;
     for(const control of controls)control.inert=false;
   }catch(error){
