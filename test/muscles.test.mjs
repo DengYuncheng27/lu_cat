@@ -74,11 +74,23 @@ test('leg volume follows length and tension independently of paw placement',()=>
   near(b.tricepsR.scale.x,initial);
   near(b.pawL.position.distanceTo(planted),0);
 
-  const calf=b.gastrocnemiusL.scale.clone();
+  const calf=b.gastrocnemiusL.scale.clone(),pad=b.hindPawL.position.clone();
   b.hindPasternL.position.y+=.012;
+  const joint=b.hindPasternL.position.clone();
   step();
   assert.ok(b.gastrocnemiusL.scale.y<calf.y&&b.gastrocnemiusL.scale.z>calf.z);
   near(b.gastrocnemiusR.scale.y,1);
+  near(b.hindPasternL.position.distanceTo(joint),0);
+  near(b.hindPawL.position.distanceTo(pad),0);
+  const heel=b.calcaneusL.position.clone().sub(joint);
+  near(heel.x,0);
+  assert.ok(heel.y>.003&&heel.y<=.004);
+  assert.ok(heel.z<-.006&&heel.z>=-.0075);
+  const foot=b.metatarsalL.position.clone().sub(joint.clone().lerp(pad,.5));
+  assert.ok(heel.z<foot.z&&foot.z<0);
+
+  shape.walk=0;
+  step();
   near(b.calcaneusL.position.distanceTo(b.hindPasternL.position),0);
 });
 

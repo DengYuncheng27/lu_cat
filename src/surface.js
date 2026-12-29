@@ -1,12 +1,14 @@
 import {Bone,BufferAttribute,MathUtils,Matrix4} from 'three';
+import {createTissue} from './tissue.js';
+import {coatNormals} from './coat-normals.js';
 
 // Three coordinates on a lower-resolution skin drive a fine vertex. Hair
 // roots use the same triangles. Keep ordinary bone bindings for the face,
 // tail and any guides which aren't on the body.
-function unpack(text){
+function unpack(text,Type=Uint16Array){
   const bytes=atob(text),buffer=new ArrayBuffer(bytes.length),view=new Uint8Array(buffer);
   for(let i=0;i<view.length;i++)view[i]=bytes.charCodeAt(i);
-  return new Uint16Array(buffer);
+  return new Type(buffer);
 }
 
 function attach(mesh,text,first,count){
@@ -66,6 +68,7 @@ export function bindSurface(skin,meshes,field){
   const control=controls.map(name=>skin.bones.findIndex(b=>b.name===name));
   if(control.includes(-1)||!(count>0&&count+first<=65535))throw new Error('Invalid surface skeleton');
   const frames=control.map(()=>new Matrix4());
+  const tissue=field.tissue&&createTissue(field.tissue,count,frames,unpack);
   const soft=unpackLinks(field.links,count,controls),stride=unpackLinks(field.stride,count,controls);
   function response(name){
     const offsets=new Int16Array(unpack(field.correctives[name]).buffer);
@@ -82,6 +85,7 @@ export function bindSurface(skin,meshes,field){
     return point.matrixWorld.elements;
   });
   skin.init();
+  const normals=field.normals&&coatNormals(field.normals,points,first,unpack);
   for(const mesh of meshes){
     const map=field.bindings[mesh.name];
     if(map)attach(mesh,map,first,count);
@@ -122,7 +126,7 @@ export function bindSurface(skin,meshes,field){
       e[14]+=weight*(m[2]*x+m[6]*y+m[10]*z);
     }
   }
-  return (shape,world)=>{
+  function update(shape,world,dt=0){
     for(let i=0;i<control.length;i++){
       const j=control[i];
       frames[i].multiplyMatrices(skin.bones[j].matrixWorld,skin.boneInverses[j]);
@@ -139,5 +143,9 @@ export function bindSurface(skin,meshes,field){
     correct(wash,shape.wash,m);
     correct(stretch,shape.stretch,m);
     correct(swat,shape.swat,m);
-  };
+    if(tissue)correct(tissue(shape,world,dt),.001,m);
+    normals?.update();
+  }
+  update.normals=normals?.map;
+  return update;
 }

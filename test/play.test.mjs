@@ -149,6 +149,16 @@ test('the window visitor gets a seated reach distinct from licking or walking',(
   assert.equal(s.lookout,null);
 });
 
+test('interrupting a swat draws the paw back before lowering the wrist',()=>{
+  for(const age of [5.33,5.5,5.75]){
+    assert.ok(watchWindow(age).pose.swat>0);
+    const returning=watchWindow(age,.82).pose;
+    assert.equal(returning.swat,0);
+    assert.equal(returning.raise,1);
+    assert.equal(watchWindow(age,.30).pose.raise,0);
+  }
+});
+
 test('reduced motion reaches a destination without walking, bouncing or swatting',()=>{
   const play=createPlay(paw,true);
   play.goTo(2);

@@ -98,6 +98,26 @@ test('an interrupted rear step keeps the opposite support fixed until toe-off',(
   }
 });
 
+test('redirecting a stretch or greeting tucks the last planted toes before the belly settles',()=>{
+  const leftLast=[1.8,2.04,2.26,2.85,3.43,3.69,9.5,9.95,11.68,13.41];
+  const rightLast=[8.5,8.83,9.16,13.47,13.94];
+  for(const t of [...leftLast,...rightLast]){
+    const side=leftLast.includes(t),planted=hind(t,1,side).foot;
+    let peak=0;
+    for(let i=0;i<=60;i++){
+      const w=1-i/100;
+      const first=hind(t,w,!side),last=hind(t,w,side);
+      if(first.lift>0)assert.ok(last.foot.distanceTo(planted)<1e-10);
+      if(last.lift>0)assert.ok(first.foot.distanceTo(rest)<1e-10);
+      peak=Math.max(peak,last.foot.y-rest.y);
+    }
+    assert.ok(peak>.006&&peak<.011,`toe clearance at ${t}`);
+    const settled=hind(t,.4,side);
+    assert.ok(settled.foot.distanceTo(rest)<1e-10);
+    assert.equal(settled.yaw,0);
+  }
+});
+
 test('a hind paw stays down throughout rising, the greeting, and the return',()=>{
   for(let i=0;i<=1570;i++){
     const t=i/100;

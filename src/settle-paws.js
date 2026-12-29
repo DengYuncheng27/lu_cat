@@ -6,8 +6,11 @@ const leftFirst=s=>s.wash>0||s.liftL>=s.liftR;
 // Cancelling a visit stops the actor at its current position. Undo the
 // global fade on each planted footprint, then fold the feet one at a time.
 // The paw already in the air (including a grooming paw) must land first.
-function recover(w,first,rest,foot,high,wash=0){
-  const clock=MathUtils.clamp(2*(1-w)-(first?0:1),0,1);
+function recover(w,first,rest,foot,high,wash=0,early=false){
+  // On the eased 1.37 s fade, the early steps take about .41 s and .36 s.
+  const split=early?.22:.5;
+  const duration=first?split:early?.38:.5;
+  const clock=MathUtils.clamp((1-w-(first?0:split))/duration,0,1);
   // The visit fades with a smoothstep. Ease a resting paw into the lift,
   // but let an airborne paw continue through that initially slow fade.
   const loose=Math.max(high,wash),swing=Math.sqrt(clock);
@@ -52,11 +55,16 @@ export function settleHindPaw(s,t,w,left,rest,foot,landing){
   const up=Math.max(high,arc(roll));
   let lift=up*w,hold=w;
   if(w>0&&w<1&&s.raise===undefined){
-    const other=Math.max(arc(left?s.backRight:s.backLeft),landing?arc(plant(s,t,!left)):0);
-    // With both paws grounded, leave a diagonal pair supporting the body.
+    const otherRoll=landing?plant(s,t,!left):0;
+    const other=Math.max(arc(left?s.backRight:s.backLeft),arc(otherRoll));
+    // With both paws grounded, start with a diagonal pair in support.
     const first=up===other?left!==leftFirst(s):up>other;
-    const p=recover(w,first,rest,foot,up);
-    lift=p.lift;
+    // A second paw still planted under the pelvis has to pass below
+    // the belly. Finish both steps before the hips settle and keep the
+    // last swing low. Both sides must use the same handoff.
+    const early=(first?otherRoll:roll)>0;
+    const p=recover(w,first,rest,foot,up,0,early);
+    lift=p.lift*(early&&!first?.64:1);
     hold=p.hold;
   }
   foot.y=rest.y+(landing?(left?.018:.014):.024)*lift;

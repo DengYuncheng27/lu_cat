@@ -49,7 +49,11 @@ export function createHindLimb({rest,forward,up,side}){
     axis.subVectors(toes,hip);
     const d=axis.length();
     axis.divideScalar(d);
-    pole.copy(forward).applyAxisAngle(up,turn*.30).addScaledVector(across,side==='L'?.08:-.08);
+    // Follow a wide outside footprint with the knee, without moving
+    // a planted paw or changing the plane of the resting fold.
+    const k=side==='L'?1:-1;
+    const open=smoothstep(k*axis.dot(across)*d,.014,.078);
+    pole.copy(forward).applyAxisAngle(up,turn*.30).addScaledVector(across,k*(.08+.19*open*stride));
     pole.lerp(folded,fold).projectOnPlane(axis).normalize();
     normal.crossVectors(axis,pole);
 
@@ -59,10 +63,11 @@ export function createHindLimb({rest,forward,up,side}){
     // The first and third links point roughly the same way when standing.
     // Resolve their sum as one side of a triangle. Equal, opposite offsets
     // split that vector back into a thigh and a metatarsus of exact length.
-    // As the hip passes the planted toes the heel rises and rolls ahead.
-    // Release it on the forward swing. Sitting and greeting keep their fold.
-    const roll=stride*(.013*lift*(1-phase)-.017*Math.tanh((reach-.012)/.057));
-    const pitch=lerp(restPitch+.009*lift,.002+.006*lift*(1-2*phase)+roll,w);
+    // Share extension between the knee and the hock. Limit the heel
+    // rolling forward at toe-off so the shank still meets a bent foot.
+    const roll=.004-.007*Math.tanh(reach/.074)+.0038*lift;
+    const rise=.002+.006*lift*(1-2*phase);
+    const pitch=lerp(restPitch+.009*lift,lerp(rise,roll,stride),w);
     const twist=restTwist*fold;
     const offset2=pitch*pitch+twist*twist;
     const femur=Math.sqrt(Math.max(0,a*a-offset2)),metatarsus=Math.sqrt(Math.max(0,c*c-offset2));
