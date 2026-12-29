@@ -4,6 +4,8 @@ import {createCaress} from './caress.js';
 import {installEyes} from './eyes.js';
 import {fitFurTouch} from './fur-touch.js';
 import {contactRay} from './hand-surface.js';
+import {createCompanion} from './companion.js';
+import {createPosture} from './posture.js';
 
 const clamp=T.MathUtils.clamp;
 const joints=['pawL','pawR','hindPawL','hindPawR','earL','earR','tail','tailTip'];
@@ -110,6 +112,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
   const pickers=[],partByObject=new Map(),refs={};
   const pickMaterial=new T.MeshBasicMaterial({side:T.DoubleSide});
   const skin=renderMeshes[0].skeleton,transforms=skin.bones.map(()=>new T.Matrix4()),samplers=[];
+  const posture=createPosture(model,bones,profile,skin);
   let dirty=true;
   function syncContacts(){
     if(!dirty)return;
@@ -157,38 +160,54 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
   const quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const caress=createCaress(model,bones,profile,onReaction,quiet);
   const eyes=installEyes(model);
-  const watch=attention(model,quiet);
+  const watch=attention(model,quiet,posture.motion);
   const fur=fitFurTouch(model,mobile);
   const whiskers=['L','R'].map(side=>model.getObjectByName('Whiskers'+side));
   const poses=new Map();
   const motor=Object.fromEntries([...joints,'head','chin','body','nose'].map(k=>[k,0]));
   let time=0,callAt=-10,lastTouch=-5,lastPart='',lastGesture=null;
-  let nap=0,asleep=false,settle=0,knead=0,kneadAt=-7,nextKnead=0,comfort=0;
+  let nap=1,settle=1,knead=0,kneadAt=-7,nextKnead=0,comfort=0;
   // A touched paw first withdraws, then reaches back towards that fingertip.
   const pats={L:{at:-8,dx:0},R:{at:-8,dx:0}};
   let hoverPaw='',hoverAt=0,answered=false;
   let lastStroke=-9,lastHold=-9,alert=0,breath=0,chinUntil=-5,chinRest=0;
   const napRotation=Object.entries(profile.nap.rotation),napShift=Object.entries(profile.nap.translation);
-  const state={asleep:false,nap:0,knead:0,comfort:0};
+  const life=createCompanion(quiet);
+  const state=Object.assign(life.state,{nap:1,knead:0,comfort:0,heading:0});
+  function awakened(){
+    poses.clear();
+    onReaction('她醒了，慢慢抬起头','action');
+  }
   function setPose(next){
     const down=next==='nap';
-    if(asleep===down)return false;
-    asleep=state.asleep=down;
+    if(state.asleep===down)return false;
     caress.observe(null);
     if(down){
+      life.sleep();
       poses.clear();kneadAt=-7;comfort=0;chinUntil=-5;
       pats.L.at=pats.R.at=-8;
       onReaction('她把下巴搁到前爪上，慢慢睡着了','action');
-    }else onReaction('她听见动静，慢慢抬起头','action');
+    }else if(life.wake(next==='quick'))awakened();
     return true;
   }
   function pet(hit,s={}){
     fur?.touch(hit,s,caress.state.amount);
-    eyes.sense(hit,s,time);
     const part=hit?.part;
+    if(state.asleep){
+      if(!hit||s.gesture==='hover')return;
+      if(part==='nose'&&(s.gesture==='tap'||s.gesture==='press')){setPose('idle');return}
+      const before=state.touches;
+      const side=part.endsWith('L')?1:part.endsWith('R')?-1:hit.local[0]>-.22?1:-1;
+      if(life.touch(s,side))awakened();
+      else if(state.touches!==before)onReaction(state.touches===1?'耳朵动了动，眼睛还闭着':'再轻轻摸一下，她快醒了','action');
+      return;
+    }
+    if(s.gesture!=='hover')life.interest();
+    if(!state.attentive)return;
+    eyes.sense(hit,s,time);
     const paw=part==='pawL'||part==='pawR'?part:'';
     if(paw!==hoverPaw){hoverPaw=paw;hoverAt=time;answered=false}
-    if(paw&&!asleep&&nap<.1&&!answered){
+    if(paw&&state.phase==='idle'&&nap<.1&&!answered){
       const answer=pats[paw.slice(-1)];
       const waiting=s.gesture==='hover'&&time-hoverAt>.52;
       if(time-answer.at>2.3&&(waiting||s.gesture==='press'||s.gesture==='tap')){
@@ -204,8 +223,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     if(!hit||s.gesture==='hover')return;
     if(!(part in motor))return;
     const gesture=s.gesture||'stroke';
-    if(asleep&&(gesture==='tap'||gesture==='press')&&part==='nose')setPose('idle');
-    if(!asleep&&nap<.32){
+    if(nap<.32){
       caress.touch(hit,gesture,time);
       if(part==='chin'&&(s.down||gesture==='scratch'))chinUntil=time+.41;
     }
@@ -217,31 +235,41 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
       const repeatRub=ear&&part===lastPart&&gap<.22&&gesture==='scratch';
       const gain=repeatRub?.39:gesture==='hold'?.57:gesture==='scratch'?1:gesture==='stroke'?.82:1;
       poses.set(part,{start:time,duration,gain});
-      if(!asleep&&(part!==lastPart||gap>.65||gesture==='press'))onReaction(partText[part]||'','part');
+      if(part!==lastPart||gap>.65||gesture==='press')onReaction(partText[part]||'','part');
     }
-    if(!asleep&&['chin','head','body','earL','earR'].includes(part)){
+    if(state.phase==='idle'&&['chin','head','body','earL','earR'].includes(part)){
       lastStroke=time;
       if(gesture==='hold'||gesture==='scratch')lastHold=time;
     }
     lastPart=part;lastTouch=time;lastGesture=gesture;
   }
   function release(){lastGesture=null;hoverPaw='';fur?.release()}
-  function call(){
-    const waking=asleep;
-    if(waking)setPose('idle');
+  function call(quick=false){
+    const waking=state.asleep;
+    if(waking)setPose(quick?'quick':'idle');
+    life.interest();
     callAt=time;
     if(!waking&&nap<.15)onReaction('她转了转耳朵，抬头望过来','action');
   }
   function offerHand(near,sample,camera){
+    if(sample?.within&&sample.speed>.02)life.interest();
+    if(sample?.within&&state.progress<7.8)state.heading=clamp(3*(sample.x-.42),-1,1);
     watch.sample(sample,camera,time);
     if(sample?.down&&time<chinUntil&&sample.speed<.36)chinUntil=time+.35;
-    caress.observe(asleep||nap>.39||time<chinUntil?null:near,sample);
+    caress.observe(!state.attentive||nap>.39||time<chinUntil?null:near,sample);
   }
   function turn(b,x,y,z){b.quaternion.multiply(q.setFromEuler(eu.set(x,y,z,'XYZ')))}
   function pulse(x,a,b,c,d){return smooth((x-a)/(b-a))*(1-smooth((x-c)/(d-c)))}
   function update(dt){
     dirty=true;
     time+=dt;
+    const oldPhase=state.phase;
+    life.update(dt);
+    if(oldPhase!==state.phase){
+      const message={stretch:'先伸个懒腰',wash:'坐稳了，舔舔爪子',walk:'她朝你走过来了',sleep:'她又打起了盹'}[state.phase];
+      if(message)onReaction(message,'action');
+      if(!state.attentive)caress.observe(null);
+    }
     // The mixer skips writes on flat sections of an animation curve. Give
     // it its own last sample, so a listening pose stays still on a hold and
     // no interactive rotation gets integrated twice on subsequent frames.
@@ -250,7 +278,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     }
     idle.timeScale=(quiet?.48:1)*(1-.72*nap);
     mixer.update(dt);
-    const focus=Math.max(nap,caress.state.attention*.96,comfort*.77,alert,watch.pose.weight*.91);
+    const focus=Math.max(nap,state.weight*state.pose.focus,caress.state.attention*.96,comfort*.77,alert,watch.pose.weight*.91);
     for(const {bone,rotation,position,bind} of basePose){
       rotation.copy(bone.quaternion);position.copy(bone.position);
       if(bone===bones.neck||bone===bones.head)bone.quaternion.slerp(bind,focus);
@@ -270,7 +298,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     }
     // Sink down over two seconds. Waking is quicker, led by the ear closest
     // to the viewer. The jaw comes to rest on the extended forepaw.
-    settle=clamp(settle+dt*(asleep?.45:-.67),0,1);
+    settle=clamp(settle+dt*(state.asleep?.45:-.92),0,1);
     nap=smooth(settle);state.nap=nap;
     const wake=1-nap;
     for(const [key,[x,y,z]] of napRotation)turn(bones[key],x*nap,y*nap,z*nap);
@@ -282,7 +310,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     const recent=time-lastStroke<.22;
     comfort=T.MathUtils.damp(comfort,recent?1:0,recent?1.36:.89,dt);
     state.comfort=comfort;
-    if(!asleep&&comfort>.68&&time>nextKnead){
+    if(state.phase==='idle'&&comfort>.68&&time>nextKnead){
       kneadAt=time;nextKnead=time+6.25;
       onReaction('两只前爪开始交替踩奶');
     }
@@ -295,13 +323,20 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     chinRest=T.MathUtils.damp(chinRest,time<chinUntil?.92:0,5.4,dt);
     const lift=clamp((Math.max(chinRest,motor.chin*.88)+motor.head*.18)*(1-.58*affection.amount),0,1);
     const look=watch.update(dt,time,calling,nap,affection,comfort,lift);
+    if(!state.attentive){
+      const down=(state.pose.wash||0)*state.weight;
+      look.pan=look.tilt=look.turnEar=look.weight=0;
+      look.x=.055*down+state.pose.notice*state.weight*state.heading*.21;
+      look.y=-.15*down;
+    }
     turn(bones.neck,(-.067*calling-.092*lift-.43*look.tilt)*wake,look.pan*.45,.027*lift*wake);
     turn(bones.head,(-.052*calling-.052*sniff-.143*lift+.028*motor.body-.57*look.tilt)*wake,look.pan*.55,-.018*lift-.126*look.pan);
     turn(bones.jaw,.021*sniff,0,0);
     bones.head.position.z+=wake*(sniff*.004+calling*.0035);
     bones.neck.position.y+=.0011*breath;
     for(const side of ['L','R']){
-      const sign=side==='L'?1:-1,ear=motor['ear'+side];
+      const sign=side==='L'?1:-1;
+      const ear=motor['ear'+side]+state.ear*(state.earSide===sign?1:.17)+state.pose.stretch*state.weight*.32;
       const orient=look.turnEar*(sign*look.turnEar>0?.93:.41);
       turn(bones['ear'+side],ear*.205,sign*(.258*ear-.093*calling)+orient,sign*(-.341*ear+.063*calling));
       const fore=motor['paw'+side]*(.29+.71*wake),rear=motor['hindPaw'+side];
@@ -351,11 +386,16 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     }
     caress.update(dt,time);
     followCushion();
+    posture.apply(state,state.heading);
     model.updateMatrixWorld(true);
+    // A shadow pass can reuse the previous frame's skin palette. Publish the
+    // new pose before the contact pass, especially when a paw leaves the seat.
+    if(state.weight)skin.update();
     fur?.update(dt);
-    const soothing=Math.max(.55*comfort+.21*knead,.79*lift,1.09*chinRest,.5*motor.head,
+    const soothing=Math.max((state.pose.soft||0)*state.weight,.55*comfort+.21*knead,.79*lift,1.09*chinRest,.5*motor.head,
       time-lastHold<.25?.48+.49*comfort:0);
-    eyes.update(dt,time,{...affection,look,lean:affection.amount,nap:smooth(settle*1.28),alert,quiet,relax:soothing});
+    const closure=Math.max(smooth(settle*1.28),state.pose.lick*state.weight);
+    eyes.update(dt,time,{...affection,look,lean:affection.amount,nap:closure,alert,quiet,relax:soothing});
     for(let i=0;i<2;i++){
       const w=whiskers[i].morphTargetInfluences;
       const touch=(i===0?1:-1)*affection.side>0?.81:.27;
@@ -368,5 +408,5 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     pickMaterial.dispose();
   }
   return {update,syncContacts,pet,release,call,setPose,classify,pickers,partPoints,dispose,bones,tail,triangles,boneCount:allBones.length,
-    offerHand,placeHand:fur?.placeHand,watch,nuzzle:caress.state,animationNames:clips.map(x=>x.name),renderMeshes,motor,state};
+    offerHand,placeHand:fur?.placeHand,watch,motion:posture.motion,nuzzle:caress.state,animationNames:clips.map(x=>x.name),renderMeshes,motor,state};
 }

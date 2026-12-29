@@ -5,14 +5,15 @@ const {damp,clamp,smoothstep}=MathUtils;
 // Resolve the fingertip against a plane just in front of the resting muzzle.
 // Use one stable reference for all the motors so the eyes never chase their
 // own movement. The hand can be interesting even before it touches the coat.
-export function attention(model,quiet){
-  const origin=model.localToWorld(new Vector3(0,.166,.051));
+export function attention(model,quiet,motion=new Vector3()){
+  const rest=model.localToWorld(new Vector3(0,.166,.051)),origin=rest.clone();
   const scale=model.getWorldScale(new Vector3()).x;
   const camDir=new Vector3(),screen=new Vector3(),up=new Vector3(),side=new Vector3(),look=new Vector3();
   let pointX=0,pointY=0,strength=0,arrived=-10;
   let azimuth=0,elevation=0,interest=0,pan=0,tilt=0,ears=0;
   const pose={pan:0,tilt:0,x:0,y:0,turnEar:0,weight:0};
   function frame(camera){
+    origin.addVectors(rest,motion);
     camDir.copy(camera.position).sub(origin).normalize();
     azimuth=clamp(Math.atan2(camDir.x,Math.max(.15,camDir.z)),-1.1,1.1);
     elevation=clamp(Math.asin(camDir.y),-.51,.60);

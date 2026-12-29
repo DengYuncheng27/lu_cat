@@ -55,7 +55,8 @@ export function createReach(gltf,rig,camera,scale,mobile=false){
       }else side=(s.near?.horizontal<-.29||(!s.near&&s.x<.21))?-1:1;
       adjust.fill(0);free.fill(0);air=brace=elbow=roll=clearance=0;
     }
-    fade=clamp(fade+(active?dt*10:-dt*7.5),0,1);
+    const invited=s.invitation&&!s.quiet;
+    fade=clamp(fade+dt*(active?(invited?2:10):(invited?-3.8:-7.5)),0,1);
     if(!fade){hide();return}
     root.visible=true;
     const visible=smooth(fade);
@@ -71,6 +72,10 @@ export function createReach(gltf,rig,camera,scale,mobile=false){
     }
     const projection=camera.projectionMatrix.elements;
     let x=(2*s.x-1)/projection[0],y=(1-2*s.y)/projection[5];
+    if(invited){
+      x+=side*.043*(1-visible);
+      y-=.096*(1-visible);
+    }
     // Yield to the approaching cheek to keep the closed eyelid clear.
     if(s.near && !s.down && !s.quiet){
       const give=rig.nuzzle.amount*clamp(1-s.speed*3.5,0,1);
