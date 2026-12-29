@@ -98,7 +98,10 @@ export function createDemoCat(){
     oval('Haunch'+s,'hindLower'+s,back,[.064+k*.045,.08,-.158],[.077,.084,.097],coat,v=>
       blend(coal,milk,band(-v.y-.83+v.z*.17)),64);
     oval('Mitten_back'+s,back,back,[.046+k*.073,.022,-.058],[.041,.024,.052],ivory);
-    oval('Ruff_arm'+s,'foreLower'+s,leg,[k*.047,.037,.024],[.035,.037,.076],coat,v=>{
+    // Follow the elbow near the chest, and the wrist under the white sock.
+    // One rigid oval would pull away from the paw during a high reach.
+    const forearm=(i,p)=>['foreLower'+s,'pastern'+s,T.MathUtils.smoothstep(p.getZ(i),-.008,.062)];
+    oval('Ruff_arm'+s,forearm,leg,[k*.047,.037,.024],[.035,.037,.076],coat,v=>{
       v.y-=.24*v.z;
       return blend(coal,milk,band(v.z-.04+.055*Math.cos(v.x*6)));
     },56);
