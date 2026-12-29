@@ -4,6 +4,7 @@ import {createCaress} from './caress.js';
 import {installEyes} from './eyes.js';
 import {fitFurTouch} from './fur-touch.js';
 import {contactRay} from './hand-surface.js';
+import {contactTime} from './play.js';
 import {createCompanion} from './companion.js';
 import {createPosture} from './posture.js';
 
@@ -77,7 +78,7 @@ function pickMesh(mesh,mat,transforms,mobile){
   return {pick,sync,labels:chosen.map((_,i)=>mesh.skeleton.bones[joints[i*4]].name)};
 }
 
-export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
+export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,light){
   const bones={},renderMeshes=[];
   model.traverse(o=>{if(o.isBone)bones[o.name]=o;if(o.isMesh)renderMeshes.push(o)});
   const tail=profile.tailBones.map(name=>bones[name]);
@@ -159,9 +160,10 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
   idle.play();
   const quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
   const caress=createCaress(model,bones,profile,onReaction,quiet);
-  const eyes=installEyes(model);
+  const eyes=installEyes(model,light.uniforms);
   const watch=attention(model,quiet,posture.motion);
-  const fur=fitFurTouch(model,mobile);
+  const fur=fitFurTouch(model,mobile,light.uniforms);
+  const headOrigin=bones.head.getWorldPosition(new T.Vector3()),up=new T.Vector3(0,1,0);
   const whiskers=['L','R'].map(side=>model.getObjectByName('Whiskers'+side));
   const poses=new Map();
   const motor=Object.fromEntries([...joints,'head','chin','body','nose'].map(k=>[k,0]));
@@ -251,6 +253,14 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     callAt=time;
     if(!waking&&nap<.15)onReaction('她转了转耳朵，抬头望过来','action');
   }
+  function prepareWalk(){
+    release();caress.observe(null);
+    if(state.phase!=='idle'&&!state.asleep)life.sleep();
+    life.wake(true);life.interest();
+    poses.clear();pats.L.at=pats.R.at=-8;
+    kneadAt=callAt=lastStroke=chinUntil=-10;
+    comfort=0;
+  }
   function offerHand(near,sample,camera){
     if(sample?.within&&sample.speed>.02)life.interest();
     if(sample?.within&&state.progress<7.8)state.heading=clamp(3*(sample.x-.42),-1,1);
@@ -260,7 +270,10 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
   }
   function turn(b,x,y,z){b.quaternion.multiply(q.setFromEuler(eu.set(x,y,z,'XYZ')))}
   function pulse(x,a,b,c,d){return smooth((x-a)/(b-a))*(1-smooth((x-c)/(d-c)))}
-  function update(dt){
+  let lookPan=0,lookTilt=0;
+  function update(dt,play,visitor){
+    const route=play?.route,busy=play&&play.phase!=='rest';
+    const strike=play?.phase==='strike',swing=strike?play.age:0;
     dirty=true;
     time+=dt;
     const oldPhase=state.phase;
@@ -278,7 +291,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     }
     idle.timeScale=(quiet?.48:1)*(1-.72*nap);
     mixer.update(dt);
-    const focus=Math.max(nap,state.weight*state.pose.focus,caress.state.attention*.96,comfort*.77,alert,watch.pose.weight*.91);
+    const focus=Math.max(nap,play?.lookout?.weight||0,route?.lift||0,strike?pulse(swing,0,.22,1.61,2.32):0,state.weight*state.pose.focus,caress.state.attention*.96,comfort*.77,alert,watch.pose.weight*.91);
     for(const {bone,rotation,position,bind} of basePose){
       rotation.copy(bone.quaternion);position.copy(bone.position);
       if(bone===bones.neck||bone===bones.head)bone.quaternion.slerp(bind,focus);
@@ -323,11 +336,31 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     chinRest=T.MathUtils.damp(chinRest,time<chinUntil?.92:0,5.4,dt);
     const lift=clamp((Math.max(chinRest,motor.chin*.88)+motor.head*.18)*(1-.58*affection.amount),0,1);
     const look=watch.update(dt,time,calling,nap,affection,comfort,lift);
-    if(!state.attentive){
+    if(!state.attentive||busy){
       const down=(state.pose.wash||0)*state.weight;
       look.pan=look.tilt=look.turnEar=look.weight=0;
       look.x=.055*down+state.pose.notice*state.weight*state.heading*.21;
       look.y=-.15*down;
+    }
+    if(visitor&&play?.lookout){
+      const {pose,weight}=play.lookout;
+      const aim=v.copy(visitor).sub(headOrigin).sub(posture.motion);
+      const pan=clamp(Math.atan2(aim.x,Math.max(.37,aim.z)),-.84,.84);
+      const tilt=clamp(Math.atan2(aim.y,Math.max(.48,Math.hypot(aim.x,aim.z))),-.38,.71);
+      // The pupil leads the turn of the heavier head and the nearer ear.
+      lookPan=T.MathUtils.damp(lookPan,.75*pan,7.8,dt);
+      lookTilt=T.MathUtils.damp(lookTilt,.68*tilt,6.2,dt);
+      look.pan=lookPan*weight;look.tilt=lookTilt*weight;
+      look.x=(pan-.65*lookPan)*.51*weight;
+      look.y=(tilt-.76*lookTilt)*.46*weight;
+      look.turnEar=pan*.57*weight;look.weight=weight;
+      turn(bones.head,0,0,weight*(.088*Math.sin(play.age*2.45)-pose.raise*.14));
+    }else lookPan=lookTilt=0;
+    if(strike){
+      const track=pulse(swing,0,.28,1.71,2.29);
+      const follow=Math.tanh((play.ball.x-route.x+.36)*.86)*track;
+      look.pan=follow*.47;look.tilt=-.35*track;
+      look.x=.29*follow;look.y=-.184*track;
     }
     turn(bones.neck,(-.067*calling-.092*lift-.43*look.tilt)*wake,look.pan*.45,.027*lift*wake);
     turn(bones.head,(-.052*calling-.052*sniff-.143*lift+.028*motor.body-.57*look.tilt)*wake,look.pan*.55,-.018*lift-.126*look.pan);
@@ -384,13 +417,30 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
         .058*sweep*smooth((u-.28)/.44)+.14*distal*tip,
         -distal*(.067*sweep+.17*tip+.017*comfort));
     }
+    // Cock the foreleg, then sweep through the yarn just as it takes off.
+    if(strike){
+      const raised=pulse(swing,.035,.40,.43,.75);
+      const advance=pulse(swing,.22,contactTime,.83,1.45);
+      const across=pulse(swing,contactTime-.14,contactTime+.17,.88,1.46);
+      const wind=pulse(swing,0,.38,.45,.74);
+      const side=play.direction;
+      bones.foreLowerL.position.add(v.set(side*(.042*wind-.038*across),.038*raised+.003*advance,.032*advance-.011*wind));
+      turn(bones.pasternL,-.27*raised,-.28*side*across,-.125*side*wind);
+      turn(bones.pawL,.24*raised+.08*advance,-.13*side*across,.11*side*advance);
+      turn(bones.head,.049*advance,0,-.087*wind*side);
+    }
     caress.update(dt,time);
     followCushion();
-    posture.apply(state,state.heading);
+    posture.apply(play?.lookout||state,state.heading,route);
+    if(route){
+      // The gaze, close-up camera and offered palm share one world-space anchor.
+      posture.motion.add(headOrigin).applyAxisAngle(up,route.yaw).sub(headOrigin);
+      posture.motion.x+=route.x;
+    }
     model.updateMatrixWorld(true);
     // A shadow pass can reuse the previous frame's skin palette. Publish the
     // new pose before the contact pass, especially when a paw leaves the seat.
-    if(state.weight)skin.update();
+    if(state.weight||busy)skin.update();
     fur?.update(dt);
     const soothing=Math.max((state.pose.soft||0)*state.weight,.55*comfort+.21*knead,.79*lift,1.09*chinRest,.5*motor.head,
       time-lastHold<.25?.48+.49*comfort:0);
@@ -407,6 +457,6 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false){
     for(const proxy of pickers)proxy.geometry.dispose();
     pickMaterial.dispose();
   }
-  return {update,syncContacts,pet,release,call,setPose,classify,pickers,partPoints,dispose,bones,tail,triangles,boneCount:allBones.length,
+  return {update,prepareWalk,syncContacts,pet,release,call,setPose,classify,pickers,partPoints,dispose,bones,tail,triangles,boneCount:allBones.length,
     offerHand,placeHand:fur?.placeHand,watch,motion:posture.motion,nuzzle:caress.state,animationNames:clips.map(x=>x.name),renderMeshes,motor,state};
 }

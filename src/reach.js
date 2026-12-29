@@ -8,8 +8,8 @@ const smooth=x=>x*x*(3-2*x);
 
 // The wrist is solved around the distal pad, not around the sleeve. Work
 // in camera space so the index stays on the pointer as its joints curl.
-export function createReach(gltf,rig,camera,scale,mobile=false){
-  const hand=prepareHand(gltf),{root,bones,pads,fingers}=hand;
+export function createReach(gltf,rig,camera,scale,mobile=false,dusk){
+  const hand=prepareHand(gltf,dusk),{root,bones,pads,fingers}=hand;
   const surface=contactSurface(rig,camera,mobile?160:224),motion=gestures();
   camera.add(root);
   root.visible=false;

@@ -22,6 +22,8 @@
     <symbol id="closemark" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
     <symbol id="orbitmark" viewBox="0 0 24 24"><ellipse cx="12" cy="12" rx="10" ry="5" transform="rotate(-28 12 12)"/><path d="M12 8v8m-3-6 3-2 3 2"/></symbol>
     <symbol id="handmark" viewBox="0 0 24 24"><path d="M8.5 12.2V6.4c0-1.7 2.6-1.7 2.6 0v4.2-6c0-1.7 2.7-1.7 2.7 0v6-4.7c0-1.8 2.7-1.8 2.7 0v5.8-3.3c0-1.8 2.8-1.8 2.8 0v6.5c0 3.8-2.6 6-6.3 6-2.6 0-4.4-1.3-5.6-3.1L4 13.2c-1.1-1.5.9-3.1 2.2-1.9l2.3 2.1z"/></symbol>
+    <symbol id="yarn" viewBox="0 0 24 24"><circle cx="10" cy="11" r="8"/><path d="M3 8c6-1 11 2 13.4 7.6M7 4c5 0 9 3 11 8M2.7 14c1.8-2.5 4.4-4.1 7.4-4.8M5.5 17.3c1.7-2.9 4.6-5.1 8-5.5M10.7 19c.9-1.9 2.6-3.3 4.6-4.2M9.6 19c5 0 7 5.3 12.4 1"/></symbol>
+    <symbol id="sunmark" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4.7"/><path d="M12 1.5V4m0 16v2.5M1.5 12H4m16 0h2.5M4.6 4.6l1.8 1.8m11.2 11.2 1.8 1.8m-14.8 0 1.8-1.8M17.6 6.4l1.8-1.8"/></symbol>
     <symbol id="spark" viewBox="0 0 24 24"><path d="M10 3c.9 6.6 2.3 8.1 8 9-5.7.9-7.1 2.4-8 9-.9-6.6-2.3-8.1-8-9 5.7-.9 7.1-2.4 8-9Z"/><path d="M18.5 2v5m-2.5-2.5h5M20 16.5v4m-2-2h4"/></symbol>
     <symbol id="star" viewBox="0 0 24 24"><path d="m12 2.5 3 6.2 6.8 1-4.9 4.8 1.1 6.8-6-3.2-6 3.2 1.1-6.8-4.9-4.8 6.8-1Z"/></symbol>
     <symbol id="heart" viewBox="0 0 24 24"><path d="M12 21C9 18.5 2.5 14 2.5 8.6 2.5 3 9.3 1.4 12 6c2.7-4.6 9.5-3 9.5 2.6C21.5 14 15 18.5 12 21Z"/></symbol>
@@ -46,6 +48,7 @@
         <button id="wish" class="invite" aria-haspopup="dialog"><svg><use href="#spark"/></svg>许愿池</button>
         <a class="repo" href="https://github.com/DengYuncheng27/lu_cat" target="_blank" rel="noopener noreferrer" aria-label="喜欢这只猫？去 GitHub 点个 Star" title="喜欢这只猫？去 GitHub 点个 Star"><svg><use href="#star"/></svg>GitHub Star</a>
         <span class="divider"></span>
+        <button id="evening" aria-pressed="false" aria-keyshortcuts="L" title="点亮晚灯（L）"><svg><use href="#crescent"/></svg><span>晚灯</span></button>
         <button id="sound" class="circle" aria-pressed="false" aria-label="开启音效" title="开启音效"><svg><use href="#quiet"/></svg></button>
         <button id="fullscreen" class="circle" aria-label="全屏" title="全屏"><svg><use href="#expand"/></svg></button>
         <button id="help" class="circle" aria-label="玩法与快捷键" title="玩法与快捷键（?）" aria-haspopup="dialog"><svg><use href="#helpmark"/></svg></button>
@@ -60,6 +63,7 @@
         <span class="divider"></span>
         <div class="actions" role="group" aria-label="和猫咪互动">
           <button id="offer" title="伸手等她来蹭（N）" aria-keyshortcuts="N"><svg><use href="#handmark"/></svg>伸手</button>
+          <button id="play" title="和她玩毛线球（B）" aria-keyshortcuts="B"><svg><use href="#yarn"/></svg>玩球</button>
           <button id="call" title="轻唤猫咪"><svg><use href="#callmark"/></svg>轻唤</button>
           <button id="nap" aria-pressed="true" aria-keyshortcuts="Z" title="叫醒（Z）"><svg><use href="#crescent"/></svg><span>叫醒</span></button>
         </div>
@@ -70,7 +74,8 @@
       </div>
       <div class="dock view-switch" id="views" role="group" aria-label="相机视角">
         <svg aria-hidden="true" class="camera"><use href="#camera"/></svg>
-        <button data-view="front" aria-pressed="true">全身</button>
+        <button data-view="home" aria-pressed="true">客厅</button>
+        <button data-view="front" aria-pressed="false">全身</button>
         <button data-view="side" aria-pressed="false">侧面</button>
         <button data-view="rear" aria-pressed="false">背面</button>
         <button data-view="overhead" aria-pressed="false">俯视</button>
@@ -112,15 +117,18 @@
       </div>
       <ul class="gestures">
         <li><b>轻轻叫醒</b><span>摸一下，看看哪只耳朵先动。再摸两下，等她伸个懒腰、舔舔爪子，走到你手边。</span></li>
+        <li><b>陪她玩球</b><span>点红色毛线球，看她追过去伸爪一拨。点长榻上的空位，可以叫她走到那里。</span></li>
         <li><b>等她来蹭</b><span><span class="wide-only">把鼠标停在胡须旁，或</span>点「伸手」，等她凑过来。按住下巴，她会慢慢抬起头。</span></li>
         <li><b>顺毛轻挠</b><span>沿着背慢慢滑动，再移到耳根小幅来回挠，看看她的反应。</span></li>
         <li><b>碰碰爪子</b><span>轻点前爪，她会伸爪回应。顺着肩背摸几下，还能看她踩奶。</span></li>
-        <li><b>陪她打盹</b><span>点「打盹」让她重新趴下。轻唤一声或点点鼻尖，也能叫醒她。</span></li>
-        <li><b>换个角度</b><span class="wide-only">拖动沙发空处环看，滚轮拉近或拉远。点任意视角，恢复该角度的默认距离。</span><span class="compact-only">双指一起拖动环看，捏合或张开缩放。点「视角」可切换角度或恢复距离。</span></li>
+        <li><b>窗边访客</b><span>点窗户引来一只小蝴蝶。点一下台灯，夜里飞来的是萤火虫。</span></li>
+        <li><b>陪她打盹</b><span>点「打盹」让她趴下。轻唤一声或点点鼻尖，也能叫醒她。</span></li>
+        <li><b>换个角度</b><span class="wide-only">拖动空处环看，滚轮拉近或拉远。点任意视角，恢复该角度的默认距离。</span><span class="compact-only">双指一起拖动环看，捏合或张开缩放。点「视角」可切换角度或恢复距离。</span></li>
       </ul>
       <div class="guide-keys">
         <span><kbd>N</kbd> 伸手</span><span><kbd>空格</kbd> 轻抚</span><span><kbd>Z</kbd> 打盹</span>
-        <span><kbd>←</kbd> <kbd>→</kbd> 环看</span><span><kbd>1–5</kbd> 切换视角</span>
+        <span><kbd>B</kbd> 玩球</span><span><kbd>L</kbd> 晚灯</span>
+        <span><kbd>←</kbd> <kbd>→</kbd> 环看</span><span><kbd>1–5</kbd> 换视角</span><span><kbd>6</kbd> 客厅</span>
       </div>
       <details><summary>模型与素材</summary>
         <div id="credit" class="credit"></div>
