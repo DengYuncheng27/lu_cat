@@ -7,6 +7,7 @@ import {contactRay} from './hand-surface.js';
 import {createRestMotion} from './rest-motion.js';
 import {createCompanion} from './companion.js';
 import {createPosture} from './posture.js';
+import {bindSurface} from './surface.js';
 
 const clamp=T.MathUtils.clamp;
 const joints=['pawL','pawR','hindPawL','hindPawR','earL','earR','tail','tailTip'];
@@ -113,7 +114,10 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
   }
   const pickers=[],partByObject=new Map(),refs={};
   const pickMaterial=new T.MeshBasicMaterial({side:T.DoubleSide});
-  const skin=renderMeshes[0].skeleton,transforms=skin.bones.map(()=>new T.Matrix4()),samplers=[];
+  const skin=renderMeshes[0].skeleton;
+  const surface=profile.anatomy?.surface;
+  const relaxSkin=surface&&bindSurface(skin,renderMeshes,surface);
+  const transforms=skin.bones.map(()=>new T.Matrix4()),samplers=[];
   const posture=createPosture(model,bones,profile);
   let dirty=true;
   function syncContacts(){
@@ -151,6 +155,8 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
     const {a,b,c}=hit.face;
     return labels[a]===labels[b]||labels[a]===labels[c]?labels[a]:labels[b];
   }
+  // The initial camera and hit samples can be requested before the first tick.
+  relaxSkin?.(posture.shape,model.matrixWorld);
   syncContacts();
   function partPoints(part){
     syncContacts();
@@ -451,6 +457,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
     }
     model.updateMatrixWorld(true);
     posture.deform?.(dt);
+    relaxSkin?.(posture.shape,model.matrixWorld);
     // A shadow pass can reuse the previous frame's skin palette. Publish the
     // new pose before the contact pass, especially when a paw leaves the seat.
     if(state.weight||busy)skin.update();

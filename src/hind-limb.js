@@ -37,7 +37,7 @@ export function createHindLimb({rest,forward,up,side}){
   const pawBind=orientation(ankle,last).invert();
   const thighRotation=new Quaternion(),shinRotation=new Quaternion(),pasternRotation=new Quaternion();
   const result={hip,stifle,hock,toes:last.clone(),thighRotation,shinRotation,pasternRotation};
-  return ({hip:socket,toes,weight,turn=0,lift=0,phase=0})=>{
+  return ({hip:socket,toes,weight,turn=0,lift=0,phase=0,stride=0})=>{
     const w=clamp(weight,0,1),fold=1-w;
     hip.copy(socket);
     result.toes.copy(toes);
@@ -59,7 +59,10 @@ export function createHindLimb({rest,forward,up,side}){
     // The first and third links point roughly the same way when standing.
     // Resolve their sum as one side of a triangle. Equal, opposite offsets
     // split that vector back into a thigh and a metatarsus of exact length.
-    const pitch=lerp(restPitch+.009*lift,.002+.006*lift*(1-2*phase),w);
+    // As the hip passes the planted toes the heel rises and rolls ahead.
+    // Release it on the forward swing. Sitting and greeting keep their fold.
+    const roll=stride*(.013*lift*(1-phase)-.017*Math.tanh((reach-.012)/.057));
+    const pitch=lerp(restPitch+.009*lift,.002+.006*lift*(1-2*phase)+roll,w);
     const twist=restTwist*fold;
     const offset2=pitch*pitch+twist*twist;
     const femur=Math.sqrt(Math.max(0,a*a-offset2)),metatarsus=Math.sqrt(Math.max(0,c*c-offset2));

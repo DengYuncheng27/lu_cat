@@ -15,9 +15,9 @@ function fixture(){
   }
   return {rest,fore:createForeLimb({rest,forward})};
 }
-function stride(fore,k,z,lift=0,turn=0,blend=.45){
+function stride(fore,k,z,lift=0,turn=0,blend=.45,step={}){
   const shoulder=v(k*.056,.206,0),foot=v(k*.063,.015+.026*lift,z),original=foot.clone();
-  const leg={gather:1,blend};
+  const leg={gather:1,blend,...step};
   const j={feet:{pawL:leg,pawR:leg}};
   const arm=fore.walk(k,{j,h:1,shoulder,foot,lift,turn});
   close(foot.distanceTo(original),0);
@@ -74,6 +74,19 @@ test('the triceps prepares for landing before the paw carries weight',()=>{
     stride(fore,k,.047,.72,0,.93);
     close(arm.load,load);
     assert.ok(arm.extension>extension+.4);
+  }
+});
+
+test('the wrist folds ahead of the paw, opens, then yields under load',()=>{
+  const {fore}=fixture();
+  for(const k of [1,-1]){
+    const curl=stride(fore,k,.025,.8,0,.2,{curl:.72});
+    assert.ok(curl.wrist.z>.025);
+    const reach=stride(fore,k,.075,.6,0,.7,{curl:-.12});
+    assert.ok(reach.wrist.z<.056);
+    const weight=stride(fore,k,.01,0,0,1,{press:1}).shoulder.clone();
+    const push=stride(fore,k,.01,0,0,1,{push:1}).shoulder;
+    assert.ok(push.y>weight.y+.006&&push.z>weight.z+.004);
   }
 });
 
