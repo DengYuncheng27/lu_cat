@@ -46,12 +46,18 @@ export function createLegs({bones,bind,full,model,link,place,contact,forward,up,
       model.localToWorld(local.copy(foot));
       bones[paw].position.lerp(bones[wrist].worldToLocal(local),h);
 
-      const rear=contact(j,back,-.104,.066*k,.024);
+      // Low gathering steps leave room under the folded haunch.
+      // On an open stride lift the pad before it travels forwards.
+      const step=j.feet[back];
+      const pivot=Math.min(1,Math.abs(step.from.yaw-step.to.yaw));
+      const clearance=.012+(.012-.004*pivot)*roll;
+      const walking=j.cycle>0&&j.remaining>0;
+      const liftPad=walking?.008*(1-step.height):0;
+      const rear=contact(j,back,-.104,.066*k,full?clearance+liftPad:.024);
       if(full){
         const hip=standing(thigh,-.132,(k>0?.059:-.049)+hipSway,.226+rearShift+k*hipRoll);
-        const reach=MathUtils.clamp(axis.subVectors(rear.foot,hip).dot(forward)-.029,-.08,.08);
+        const reach=.094*Math.tanh((axis.subVectors(rear.foot,hip).dot(forward)-.029)/.094);
         hip.addScaledVector(forward,.14*reach*h).addScaledVector(across,.11*h*axis.dot(across));
-        const step=j.feet[back];
         const leg=hind[side]({hip,toes:rear.foot,weight:h,turn:rear.turn,lift:rear.lift,phase:step.blend,stride:step.gather});
         place(thigh,leg.hip,leg.thighRotation);
         place(knee,leg.stifle,leg.shinRotation);
@@ -61,8 +67,10 @@ export function createLegs({bones,bind,full,model,link,place,contact,forward,up,
         bend.lerp(rear.foot.clone().addScaledVector(up,.060).addScaledVector(forward,-.025),h);
         place(knee,bend,orient(-.68*h));
       }
-      const rearYaw=rear.turn+(full?(k>0?.57:.49):-.68)*j.feet[back].gather;
-      place(back,rear.foot,orient(rearYaw,(full?.73*roll:.4)*j.feet[back].curl,rear.turn));
+      const rearYaw=rear.turn+(full?(k>0?.57:.49):-.68)*step.gather;
+      const curl=.62*step.curl+(walking?0:.16*step.height*step.push);
+      const pitch=full?roll*(clearance/.024)*curl:.4*step.curl;
+      place(back,rear.foot,orient(rearYaw,pitch,rear.turn));
     }
   };
 }

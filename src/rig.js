@@ -171,7 +171,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
   const watch=attention(model,quiet,posture.motion);
   const trackBall=followBall(bones);
   const restMotion=createRestMotion(bones);
-  const fur=fitFurTouch(model,mobile,light.uniforms);
+  const fur=fitFurTouch(model,mobile,light.uniforms,relaxSkin?.normals);
   const headOrigin=bones.head.getWorldPosition(new T.Vector3()),up=new T.Vector3(0,1,0);
   const whiskers=['L','R'].map(side=>model.getObjectByName('Whiskers'+side));
   const poses=new Map();
@@ -457,7 +457,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
     }
     model.updateMatrixWorld(true);
     posture.deform?.(dt);
-    relaxSkin?.(posture.shape,model.matrixWorld);
+    relaxSkin?.(posture.shape,model.matrixWorld,dt);
     // A shadow pass can reuse the previous frame's skin palette. Publish the
     // new pose before the contact pass, especially when a paw leaves the seat.
     if(state.weight||busy)skin.update();
@@ -473,6 +473,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
     }
   }
   function dispose(){
+    relaxSkin?.normals?.dispose();
     mixer.stopAllAction();mixer.uncacheRoot(model);
     for(const proxy of pickers)proxy.geometry.dispose();
     pickMaterial.dispose();

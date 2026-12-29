@@ -169,3 +169,31 @@ test('an immediate move clears the walk and stays inside the window seat',()=>{
   assert.equal(j.stop(),false);
   checkSteps(j,-1.2,1/24);
 });
+
+test('a hind paw clears the cushion before crossing a long stride',()=>{
+  for(const sign of [-1,1]){
+    const j=createJourney();
+    j.jumpTo(-2.85*sign);
+    j.start(2.85*sign);
+    const steps=new Set(),landings=new Set();
+    while(j.state.active){
+      const s=j.update(1/240);
+      if(Math.abs(s.x)>.95)continue;
+      for(const name of ['hindPawL','hindPawR']){
+        const p=s.feet[name];
+        if(p.height>.45&&p.height<.58&&p.curl>0){
+          assert.ok(p.blend>.04&&p.blend<.11);
+          steps.add(name);
+        }
+        // With a few millimetres still to travel, the pad should stay
+        // just above the cushion and finish the step moving down.
+        if(p.blend>.985&&p.blend<.996){
+          assert.ok(p.height>.018&&p.height<.08);
+          landings.add(name);
+        }
+      }
+    }
+    assert.equal(steps.size,2);
+    assert.equal(landings.size,2);
+  }
+});

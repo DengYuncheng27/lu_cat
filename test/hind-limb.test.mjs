@@ -99,3 +99,31 @@ test('the first crouching step keeps the hock off the cushion and the toes unloc
     }
   }
 });
+
+test('the heel rolls ahead of trailing toes without straightening the hock',()=>{
+  for(const k of [1,-1]){
+    const {solve,check}=limb(k);
+    const hip=new Vector3(k*.050,.221,-.132);
+    const toes=new Vector3(k*.074,.017,-.236);
+    const leg=solve({hip,toes,weight:1,stride:1});
+    check(leg,1);
+    const shin=leg.stifle.clone().sub(leg.hock),foot=toes.clone().sub(leg.hock);
+    assert.ok(leg.toes.equals(toes));
+    assert.ok(leg.hock.z>toes.z&&leg.hock.y>toes.y+.055);
+    assert.ok(shin.angleTo(foot)<150*Math.PI/180);
+  }
+});
+
+test('the outside knee opens over a wide landing in a pivot',()=>{
+  for(const k of [1,-1]){
+    const {solve,check}=limb(k);
+    const hip=new Vector3(k*.050,.226,-.132);
+    const toes=new Vector3(k*.128,.018,-.066);
+    const leg=solve({hip,toes,weight:1,stride:1,turn:k*.15});
+    check(leg,1);
+    assert.ok(leg.toes.equals(toes));
+    const lateral=(leg.stifle.x-hip.x)/(toes.x-hip.x);
+    assert.ok(lateral>.4&&lateral<.7);
+    assert.ok(k*(leg.hock.x-leg.stifle.x)>0);
+  }
+});

@@ -12,8 +12,10 @@ export function watchWindow(t,weight=1,out={}){
   const rise=smooth((t-.17)/1.53)*smooth((9.94-t)/1.67);
   const s=sampleVisit(3.15+1.48*rise,out.pose);
   s.stretch=s.soft=0;
-  s.raise=smooth((t-4.51)/.79)*smooth((6.77-t)/.92);
-  s.swat=smooth((t-5.23)/.27)*smooth((5.92-t)/.34);
+  // On a new destination, withdraw from the window first. The wrist
+  // then travels outside the bib before the chest settles onto the paws.
+  s.raise=smooth((t-4.51)/.79)*smooth((6.77-t)/.92)*smooth((weight-.31)/.51);
+  s.swat=smooth((t-5.23)/.27)*smooth((5.92-t)/.34)*smooth((weight-.82)/.18);
   out.pose=s;out.progress=t;
   out.weight=weight*smooth(t/.32)*smooth((10-t)/.31);
   return out;

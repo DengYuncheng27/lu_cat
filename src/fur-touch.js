@@ -1,7 +1,8 @@
+import {shadeCoat} from './coat-normals.js';
 import {windowBeam} from './sunlight.js';
 import {
   Vector2,Vector3,Vector4,Matrix4,InstancedBufferAttribute,InstancedBufferGeometry,Float32BufferAttribute,
-  MathUtils,DoubleSide,ShaderChunk,CustomBlending,OneFactor,ZeroFactor,SrcAlphaFactor,OneMinusSrcAlphaFactor
+  FrontSide,MathUtils,DoubleSide,ShaderChunk,CustomBlending,OneFactor,ZeroFactor,SrcAlphaFactor,OneMinusSrcAlphaFactor
 } from 'three';
 
 // One groom guide in the GLB contains a root, mid point and tapered end.
@@ -180,9 +181,30 @@ vColor.rgb*=mix(.85,1.10,strandRand.x)*(.72+.40*t)*(1.-.05*down);
 vColor.a=(.69+.18*strandRand.y)*(.98-.55*t*t);
 `;
 
+// Neighbouring vertices on the same tube ring differ by radius * (n1 - n2).
+// Recover that radius and the shaft direction once, including the finer brows.
+function silkFrame(g){
+  const {position,normal}=g.attributes;
+  const frame=new Float32BufferAttribute(position.count*4,4);
+  const n=new Vector3(),a=new Vector3(),b=new Vector3();
+  for(let i=0;i<position.count;i++){
+    const p=i>0?i-1:i,q=i+1<position.count?i+1:i;
+    n.fromBufferAttribute(position,i);
+    const l=a.fromBufferAttribute(position,p).distanceTo(n);
+    const r=b.fromBufferAttribute(position,q).distanceTo(n);
+    const prev=!r||(l>0&&l<r);
+    n.fromBufferAttribute(normal,i);
+    a.fromBufferAttribute(normal,prev?p:q);
+    const radius=(prev?l:r)/Math.max(1e-6,n.distanceTo(a));
+    b.crossVectors(n,a).normalize().multiplyScalar(prev?-1:1);
+    frame.setXYZW(i,b.x,b.y,b.z,radius);
+  }
+  g.setAttribute('silkFrame',frame);
+}
+
 // Balance the photographed coat with the actual room light. Back-facing parts
 // of a curved fibre use the surface normal, including on a silhouette.
-export function fitFurTouch(model,mobile,light){
+export function fitFurTouch(model,mobile,light,surfaceMap){
   const fur=model.getObjectByName('Mikan_Groom');
   if(!fur)return null;
   const base=fur.geometry;
@@ -224,20 +246,44 @@ export function fitFurTouch(model,mobile,light){
     place(probes[14],11,2.37);
     place(probes[16],12,1.50);
   }
+  const silkViewport={value:new Vector2()};
   const updates=new Set();
   model.traverse(obj=>{
     if(!obj.isMesh||!obj.isSkinnedMesh||obj.userData.proxy)return;
     const m=obj.material,isFur=obj===fur;
     if(m.name==='Silk'){
-      // Spread subpixel whiskers over more samples and soften each one.
-      m.transparent=true;m.opacity=.31;m.depthWrite=false;m.forceSinglePass=true;m.roughness=.92;
+      // Only the front wall contributes. Both walls would blend the same hair twice.
+      silkFrame(obj.geometry);
+      obj.onBeforeRender=r=>r.getDrawingBufferSize(silkViewport.value);
+      m.transparent=true;m.opacity=.54;m.depthWrite=false;m.side=FrontSide;m.roughness=.92;
       m.toneMapped=false;
       m.onBeforeCompile=s=>{
         s.uniforms.dusk=light.dusk;
-        s.vertexShader=s.vertexShader.replace('#include <begin_vertex>',
-          '#include <begin_vertex>\ntransformed+=.000108*normal;');
-        s.fragmentShader='uniform float dusk;\n'+s.fragmentShader.replace('#include <opaque_fragment>',
-          'outgoingLight=mix(vec3(.95,.857,.688),vec3(.48,.359,.238),dusk);\n#include <opaque_fragment>');
+        s.uniforms.silkViewport=silkViewport;
+        s.vertexShader=`uniform vec2 silkViewport;
+attribute vec4 silkFrame;
+varying vec2 silkSample;
+`+s.vertexShader.replace('#include <project_vertex>',`
+#include <project_vertex>
+// Cover neighbouring pixels even when the tapered tip is subpixel.
+float px=max(1e-7,-2.*mvPosition.z/(silkViewport.y*projectionMatrix[1][1]));
+float silkScale=length(modelViewMatrix[0].xyz);
+float radius=(silkFrame.w+.000068)*silkScale/px;
+vec3 tangentVS=normalMatrix*mat3(skinMatrix)*silkFrame.xyz;
+vec3 across=cross(tangentVS,mvPosition.xyz);
+across*=inversesqrt(max(dot(across,across),1e-10));
+vec3 radial=normalize(transformedNormal);
+silkSample=vec2(dot(across,radial)*(radius+1.45),radius);
+mvPosition.xyz+=radial*(1.45*px+.000068*silkScale);
+gl_Position=projectionMatrix*mvPosition;
+`);
+        s.fragmentShader='uniform float dusk;\nvarying vec2 silkSample;\n'+s.fragmentShader.replace('#include <opaque_fragment>',`
+// Approximate pixel coverage with a Gaussian across the projected shaft.
+float width=sqrt(.30+.37*silkSample.y*silkSample.y);
+float x=silkSample.x/width;
+diffuseColor.a*=min(1.,silkSample.y/width)*exp(-.5*x*x);
+outgoingLight=mix(vec3(.95,.857,.688),vec3(.48,.359,.238),dusk);
+#include <opaque_fragment>`);
       };
     }
     if(updates.has(m)||['Iris','Onyx','Glaze','Silk'].includes(m.name))return;
@@ -263,6 +309,7 @@ export function fitFurTouch(model,mobile,light){
     m.toneMapped=false;
     m.envMapIntensity=.62;
     m.onBeforeCompile=shader=>{
+      if(surfaceMap&&!facial)shadeCoat(shader,surfaceMap);
       shader.uniforms.coatContact=contact;
       shader.uniforms.coatDirection=direction;
       Object.assign(shader.uniforms,light,{oldTouch,trailingTouch,oldSweep,trailingSweep,handWeight,handPads,fallDirection,
@@ -350,7 +397,7 @@ export function fitFurTouch(model,mobile,light){
         outgoingLight-=peak*peak/(peak+.414);
         #include <opaque_fragment>`);
     };
-    m.customProgramCacheKey=()=>'mikan-coat-'+[isFur,flexible,facial,muzzle].join('-');
+    m.customProgramCacheKey=()=>'mikan-coat-'+[isFur,flexible,facial,muzzle,!!surfaceMap].join('-');
     m.needsUpdate=true;
   });
   const current=new Vector3(),previous=new Vector3(),motion=new Vector3();

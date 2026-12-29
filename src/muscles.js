@@ -65,11 +65,13 @@ export function createMuscles({model,bones,rest,fore,shape,forward,anatomy}){
       const radius=i===2?1:clamp(1/Math.sqrt(link.ratio),.94,1.09);
       set(bone,center,link.q,width*radius,link.ratio,depth*radius);
     }
-    function joint(bone,i,load,flex){
+    function joint(bone,i,load,flex,shift){
       // The joint cap follows the bisector. This retains a rounded contour
       // where linear blending alone pinches the inside of a folded leg.
       rotation.slerpQuaternions(links[i].swing,links[i+1].swing,.5);
-      set(bone,points[i+1],rotation,1+.043*flex+.018*load,1-.033*flex,1+.041*flex);
+      center.copy(points[i+1]);
+      if(shift)center.add(shift);
+      set(bone,center,rotation,1+.043*flex+.018*load,1-.033*flex,1+.041*flex);
     }
     return dt=>{
       for(let j=0;j<4;j++)read(controls[j],points[j]);
@@ -133,8 +135,16 @@ export function createMuscles({model,bones,rest,fore,shape,forward,anatomy}){
         belly(calf,1,.39,1+.057*flex,1+.036*load,0,0,offset);
       }
       joint(knee,0,load,flex);
-      joint(hock,1,contact,roll);
-      belly(foot,2,.5,1+.026*contact,1-.074*settle);
+      // The point of the heel is behind and above the ankle joint.
+      // Carry part of that displacement down the metatarsus. Leave
+      // the pads on their footprint as the heel rises over them.
+      if(hind){
+        const high=shape.walk*smoothstep(ankle.axis.y,.58,.95)*(.54+.46*contact);
+        offset.copy(facing).multiplyScalar(-.0075*high).addScaledVector(up,.004*high);
+        joint(hock,1,contact,roll,offset);
+        offset.multiplyScalar(.63).addScaledVector(up,.0016*high);
+      }else joint(hock,1,contact,roll);
+      belly(foot,2,.5,1+.026*contact,1-.074*settle,0,0,hind?offset:null);
     };
   }
   const limbs=[leg(false,'L'),leg(false,'R'),leg(true,'L'),leg(true,'R')];

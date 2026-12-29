@@ -73,6 +73,25 @@ export function createPosture(model,bones,profile){
     const d=rest[name].clone().sub(rest[tail[i]]);
     return {length:d.length(),yaw:Math.atan2(d.x,d.z),pitch:Math.asin(d.normalize().y)};
   });
+  // Horizontal guides for the long, curled tail. Open the curve around the
+  // haunch, then let the tip slide forward as the reaching forearm drops.
+  const wrap=[.13,.32,.335,.085,-.035,-.07,-.035,.025,.065,.10,.085,.05,.025];
+  const reach=[.01,.035,.04,.034,.032,.06,.135,.18,.20,.255,.27,.21,.17];
+  function drape(weight,stretch=0){
+    if(!full||!profile.anatomy||lengths.length!==wrap.length||(!weight&&!stretch))return;
+    // Rotate around the cushion normal in each parent's local coordinates.
+    // Only the difference between adjacent directions belongs to a joint.
+    // This preserves every link length and each tuft's height over the seat.
+    axisA.copy(up).applyQuaternion(rotation.copy(bones.root.quaternion).invert());
+    let previous=0;
+    for(let i=0;i<wrap.length;i++){
+      const q=bones[tail[i]].quaternion;
+      const angle=wrap[i]*weight+reach[i]*stretch;
+      q.premultiply(rotation.setFromAxisAngle(axisA,angle-previous));
+      axisA.applyQuaternion(rotation.copy(q).invert());
+      previous=angle;
+    }
+  }
   const scale=model.getWorldScale(vec()).x;
   const center=model.worldToLocal(model.parent.parent.getWorldPosition(vec()));
   // Plan in the cushion's horizontal plane, then solve the contacts back
@@ -203,6 +222,7 @@ export function createPosture(model,bones,profile){
       p=next;
     }
     place(tail.at(-1),p,sweep);
+    drape(1-MathUtils.smoothstep(Math.min(j.cycle,j.remaining),-.95,.06));
   }
   // Shift weight onto the other foreleg, cock the wrist and follow through.
   // Guide the paw, then solve the elbow. Translating the elbow directly
@@ -218,13 +238,20 @@ export function createPosture(model,bones,profile){
     place('spine',rest.spine.clone().addScaledVector(shift,.31));
     place('chest',rest.chest.clone().add(shift),rot(0,0,.035*load));
     place(full?'foreUpperR':'foreLowerR',rest[full?'foreUpperR':'foreLowerR']);
-    place('neck',rest.neck.clone().add(shift));
-    const head=rest.head.clone().add(shift).add(vec(-.004*side*across,-.005*out,.005*out));
+    // Make room for the wrist passing under the chin, then follow the
+    // rolling ball down. A cross-body sweep passes closer to the jaw.
+    const lift=full?(side<0?.0185:.0045)*pulse(.12,.45,.57,.91):0;
+    place('neck',rest.neck.clone().add(shift).addScaledVector(up,.45*lift));
+    const head=rest.head.clone().add(shift).add(vec(-.004*side*across,lift-.005*out,.005*out));
     place('head',head,rot(.04*out,0,-.074*wind*side));
     motion.subVectors(head,rest.head).multiplyScalar(scale);
+    // On the leftward windup, fold the wrist below the chin.
+    // Release it as the toes meet the yarn.
+    const tuck=full&&side<0?pulse(.10,.33,.39,contactTime):0;
     const foot=rest.pawL.clone().add(vec(side*(.041*wind-.031*across),
-      .045*raised+.003*out+.011*pulse(contactTime,.76,1.25,1.44),.022*out-.010*wind));
-    const wrist=foot.clone().sub(bind.pawL.clone().applyQuaternion(rot(-.25*raised,-.18*side*across,0)));
+      .045*raised+.003*out+.011*pulse(contactTime,.76,1.25,1.44)-.009*tuck,
+      (full?.0245:.022)*out-.010*wind));
+    const wrist=foot.clone().sub(bind.pawL.clone().applyQuaternion(rot(-.25*raised-.43*tuck,-.18*side*across,0)));
     const elbow=rest.foreLowerL.clone().add(vec(side*(.018*wind-.014*across),.02*raised,.021*out));
     if(full){
       const shoulder=rest.foreUpperL.clone().addScaledVector(shift,.75);
@@ -247,6 +274,7 @@ export function createPosture(model,bones,profile){
     if(!w){
       if(fore)fore.reset();
       if(play?.phase==='strike')bat(play);
+      drape(1);
       return;
     }
     const stretch=s.stretch*w,sit=s.sit*w,wash=s.wash*w,bow=s.bow*w;
@@ -328,7 +356,9 @@ export function createPosture(model,bones,profile){
       const foot=rest[paw].clone().addScaledVector(travel,progress-moved);
       const seatX=full?(left?.081:.071):.006,seatZ=full?(left?-.066:-.042):-.037;
       const reachX=full?(left?.008:-.015):-.014,reachZ=full?(left?.098:.131):.044;
-      foot.add(vec(seatX*placed+reachX*extend+.006*k*rawLift,.027*rawLift,seatZ*placed+reachZ*extend));
+      // The returning forepaw passes under the lowered chest in a short arc.
+      const pickup=full&&watching?.017:.027;
+      foot.add(vec(seatX*placed+reachX*extend+.006*k*rawLift,pickup*rawLift,seatZ*placed+reachZ*extend));
       foot.x+=(left?.011:.005)*braced;
       foot.z-=(left?.047:.027)*braced;
       const {lift,pawWash}=settlePaw(s,w,left,rest[paw],foot);
@@ -336,9 +366,9 @@ export function createPosture(model,bones,profile){
       const heel=foot.clone().sub(bind[paw]).addScaledVector(up,.021*sit+.020*step+.008*lift);
       if(full&&left)heel.add(vec(-.016,.007,-.006).multiplyScalar(step));
       if(left&&raise){
-        // Gather at the chest, then unfold toward the same point in the room
-        // on both rigs. The wrist leads the paw on the way down.
-        const target=face.clone().add(vec(.016,-.081,.101));
+        // Stage the wrist outside the bib on the lift and the return.
+        // Both rigs still reach the same point at the top of the swat.
+        const target=face.clone().add(vec(full?.054:.016,-.081,full?.146:.101));
         target.lerp(vec(center.x-.33/scale,1.25/scale,center.z+1.14/scale),s.swat);
         foot.lerp(target,raise);
         heel.lerp(target.clone().add(vec(.013,-.025+.012*s.swat,-.034)),raise);
@@ -404,7 +434,8 @@ export function createPosture(model,bones,profile){
     }
     // In a stretch the tail stays draped next to the feet. During a greeting
     // the root rises first and the hook unfurls all the way out to the tip.
-    const height=rise+(full?.025*hips+.017*arch:0);
+    // Keep the open base of the plume nested in the rising rump.
+    const height=rise+(full?.014*hips:0);
     let p=at(tail[0],0,height,0).add(pelvis);
     let restingHeight=p.y;
     const edge=full?MathUtils.smoothstep(model.parent.parent.getWorldPosition(local).x,1.6,2.76):0;
@@ -434,6 +465,7 @@ export function createPosture(model,bones,profile){
       p=next;
     }
     place(tail.at(-1),p,alignment);
+    drape((1+.10*sit)*(1-MathUtils.smoothstep(hips,.16,.9)),arch);
   }
 
   function limit(joint,anchor,length,weight=1){

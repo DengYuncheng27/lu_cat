@@ -146,12 +146,17 @@ export function createJourney(){
       leg.from=before;leg.to=after;
       // Fold the wrist first, then reach. Clear the outside forepaw sooner
       // on a turn so the following hind paw has room to land.
-      const lag=rear?.05:.16-.09*long-.44*Math.max(0,outside);
+      const lag=rear?.10+.13*long:.16-.09*long-.44*Math.max(0,outside);
       const u=t-lag*t*(1-t);
-      leg.blend=smooth(u)+(1.67+.42*long)*u*u*(1-u)*(1-u)*(1-2*u);
+      // The rear toes leave the ground more slowly than the wrist.
+      // Carry the foot through mid-swing and keep the turn compact.
+      const curve=rear?1.24-.98*long*(1-Math.abs(outside)):1.67+.42*long;
+      leg.blend=smooth(u)+curve*u*u*(1-u)*(1-u)*(1-2*u);
       const distance=Math.hypot(after.x-before.x,after.z-before.z,.58*(after.yaw-before.yaw),.26*(after.pivot-before.pivot));
       const effort=i===-1||i===cycles+1?1:clamp(distance/.46);
-      const lift=t+(rear?.45:.27)*t*(1-t);
+      // Keep the rear toes just clear until they reach their footprint.
+      // Only the descent changes, preserving separation on tight turns.
+      const lift=t+(rear?.45-1.5*t**11:.27)*t*(1-t);
       leg.height=t===1?0:effort*Math.sin(Math.PI*lift)**2;
       leg.curl=leg.height*(1-1.27*smooth((t-.22)/.48));
       // Compression follows landing. Push-off straddles the cycle boundary,
