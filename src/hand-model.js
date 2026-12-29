@@ -43,7 +43,7 @@ float fingerShadow(vec3 p,vec3 n){
 
 // The five distal centres and radii use the same rest coordinates as the
 // skin. A contact stays attached to the pulp when the nail rolls away.
-export function prepareHand(gltf){
+export function prepareHand(gltf,dusk){
   const root=gltf.scene,profile=root.getObjectByName('TouchRig').userData.handProfile;
   const bones={},axes={},pads={},fingers=profile.fingers;
   const visibility={value:1},contact={value:0};
@@ -66,9 +66,9 @@ export function prepareHand(gltf){
     mat.bumpMap=mat.map;
     mat.bumpScale=skin?.00032:.00115;
     mat.onBeforeCompile=s=>{
-      s.uniforms.reachOpacity=visibility;
+      s.uniforms.reachOpacity=visibility;s.uniforms.dusk=dusk;
       s.uniforms.touchWeight=contact;
-      s.fragmentShader='uniform float reachOpacity;\nuniform float touchWeight;\n'+s.fragmentShader;
+      s.fragmentShader='uniform float reachOpacity,dusk;\nuniform float touchWeight;\n'+s.fragmentShader;
       // The forearm comes from the viewer. Compress only the last few
       // centimetres of its depth range against the cushion, so the cuff
       // always exits the frame above the fabric. Keep silhouettes and
@@ -108,6 +108,7 @@ export function prepareHand(gltf){
           outgoingLight*=1.+vec3(.041,-.052,-.066)*blush;`:`
           outgoingLight*=vec3(.915,.924,.949);
           outgoingLight+=vec3(.073,.059,.044)*rim;`}
+        outgoingLight*=mix(vec3(1.),vec3(.51,.42,.41),dusk);
         if(reachOpacity<1.){
           float grain=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
           diffuseColor.a=clamp(reachOpacity+.23*(grain-.5),0.,1.);

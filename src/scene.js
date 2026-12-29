@@ -3,7 +3,12 @@ import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {createDemoCat} from './demo-cat.js';
 import {HDRLoader} from 'three/addons/loaders/HDRLoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
-import {furnish} from './room.js';
+import {bench,furnish} from './room.js';
+import {createPlay} from './play.js';
+import {createToy} from './toy.js';
+import {createVisitor} from './visitor.js';
+import {createSunlight} from './sunlight.js';
+import {interior} from './interior.js';
 import {createRig} from './rig.js';
 import {createHandZone} from './hand-zone.js';
 import {cushionShadow} from './contact.js';
@@ -11,7 +16,7 @@ import {createReach} from './reach.js';
 import {mobileBudget} from './render-budget.js';
 
 const clamp=T.MathUtils.clamp,TAU=Math.PI*2;
-const directions={front:[.56,.20],side:[1.52,.225],overhead:[.19,1.32],top:[.19,1.32],rear:[3.17,.23]};
+const directions={front:[.56,.20],side:[1.52,.225],overhead:[.19,1.32],top:[.19,1.32],rear:[3.17,.23],home:[-.165,.194]};
 const snuggled=new T.Vector3(),local=new T.Vector3(),ndc=new T.Vector2();
 
 // Decode large embedded textures at phone resolution so their full-size
@@ -51,8 +56,10 @@ export async function mountCatScene(canvas,options={}){
   renderer.shadowMap.autoUpdate=!mobile;renderer.shadowMap.needsUpdate=true;
   renderer.setClearColor('#c9bba9');
   const scene=new T.Scene();scene.background=new T.Color('#cdbfaf');
-  scene.fog=new T.FogExp2('#d4c3ae',.014);
-  const camera=new T.PerspectiveCamera(34,1,.045,42),ray=new T.Raycaster();
+  const camera=new T.PerspectiveCamera(34,1,.045,84),ray=new T.Raycaster();
+  const light=createSunlight();
+  let quiet=matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let evening=!!options.evening,night=Number(evening),clock=0;
   let panorama=null,env=null;
   async function lightRoom(){
     if(options.environmentUrl){
@@ -61,11 +68,7 @@ export async function mountCatScene(canvas,options={}){
         panorama=await tex.loadAsync(options.environmentUrl);
         if(!(tex instanceof HDRLoader))panorama.colorSpace=T.SRGBColorSpace;
         panorama.mapping=T.EquirectangularReflectionMapping;
-        scene.background=panorama;scene.backgroundBlurriness=options.backgroundBlurriness??.041;
-        scene.backgroundIntensity=options.backgroundIntensity??.35;
-        scene.backgroundRotation.y=options.backgroundRotation??1.432;
-        scene.environmentRotation.y=scene.backgroundRotation.y;
-        // Three caches a single filtered panorama for lighting and background.
+        scene.environmentRotation.y=options.backgroundRotation??1.432;
         scene.environment=panorama;
         scene.environmentIntensity=options.environmentIntensity??.41;
         return;
@@ -76,11 +79,11 @@ export async function mountCatScene(canvas,options={}){
     studio.dispose();pmrem.dispose();
   }
   const fill=new T.HemisphereLight(0xfff9f2,0xbfc1c6,.71);scene.add(fill);
-  const sun=new T.DirectionalLight(0xfff7ef,1.51);sun.position.set(-3.3,4.7,3.6);
+  const sun=new T.DirectionalLight(0xfff7ef,1.51);sun.position.set(-3.3,5.8,-3.4);
   sun.target.position.set(0,.35,0);sun.castShadow=true;scene.add(sun,sun.target);
   sun.shadow.mapSize.setScalar(mobile?512:1024);Object.assign(sun.shadow.camera,{left:-2.4,right:2.4,top:2.4,bottom:-2.4,near:.55,far:11});
-  sun.shadow.bias=-.00024;sun.shadow.normalBias=.0015;sun.shadow.radius=mobile?2.5:5;sun.shadow.blurSamples=mobile?5:7;
-  const rim=new T.DirectionalLight(0xfff3e5,.68);rim.position.set(2.0,2.8,-3.0);scene.add(rim);
+  sun.shadow.bias=-.00024;sun.shadow.normalBias=.0015;sun.shadow.intensity=.68;sun.shadow.radius=mobile?4:15;sun.shadow.blurSamples=mobile?5:11;
+  const rim=new T.DirectionalLight(0xfff3e5,.68);rim.position.set(1.4,2.9,3.6);scene.add(rim);
   async function loadPair(){
     const loader=new GLTFLoader(),bytes=[0,0];
     if(mobile)loader.register(mobileTextures);
@@ -89,10 +92,28 @@ export async function mountCatScene(canvas,options={}){
       options.onModelProgress?.({loaded:bytes[0]+bytes[1]});
     })));
   }
-  const [[gltf,handModel]]=await Promise.all([
-    __DEMO_CAT__?[createDemoCat(),null]:loadPair(),furnish(scene,!options.environmentUrl,options),lightRoom()
+  const [[gltf,handModel],seat]=await Promise.all([
+    __DEMO_CAT__?[createDemoCat(),null]:loadPair(),furnish(scene,light,options),lightRoom()
   ]);
-  const model=gltf.scene,unit=new T.Group();scene.add(unit);unit.add(model);
+  const home=interior(scene,camera,renderer,light);
+  const model=gltf.scene,unit=new T.Group(),actor=new T.Group();scene.add(actor);actor.add(unit);unit.add(model);
+  const viewVector=new T.Vector3();
+  const daylight=new T.Color(0xfff9f2),twilight=new T.Color(0x9bbaff);
+  const sunDay=new T.Color(0xfff7ef),sunNight=new T.Color(0xffbd87),rimDay=new T.Color(0xfff3e5);
+  function ambience(dt){
+    clock+=quiet?0:dt;
+    night=quiet?Number(evening):T.MathUtils.damp(night,Number(evening),4.1,dt);
+    if(Math.abs(Number(evening)-night)<.001)night=Number(evening);
+    viewVector.subVectors(camera.position,target).normalize();
+    scene.environmentIntensity=(options.environmentIntensity??.41)*(1-.69*night);
+    fill.color.lerpColors(daylight,twilight,night);fill.intensity=.71-.26*night;
+    sun.color.lerpColors(sunDay,sunNight,night);sun.intensity=1.67-.72*night;
+    rim.color.lerpColors(rimDay,twilight,night);rim.intensity=.59+.36*night;
+    renderer.toneMappingExposure=1.02-.34*night;
+    seat(actor.position.x,viewVector);
+    light.update(clock,night,play.state.phase==='watch'?visitor.position:null);
+    home.update(clock,quiet,night,radius,viewVector,play.state.phase==='watch');
+  }
   model.traverse(o=>{if(o.userData?.rigProfile)rigProfile={...o.userData.rigProfile,...rigProfile}});
   model.traverse(o=>{
     if(o.isMesh&&o.material.map){
@@ -110,7 +131,9 @@ export async function mountCatScene(canvas,options={}){
   const supportY=rigProfile.supportY??bounds.min.y;
   unit.scale.setScalar(scale);unit.position.set(-center.x*scale,-supportY*scale-.0055,-center.z*scale);
   scene.updateMatrixWorld(true);
-  const rig=createRig(model,gltf.animations,rigProfile,onReaction,mobile),height=(bounds.max.y-supportY)*scale,spanX=size.x*scale,spanZ=size.z*scale;
+  const rig=createRig(model,gltf.animations,rigProfile,onReaction,mobile,light),height=(bounds.max.y-supportY)*scale,spanX=size.x*scale,spanZ=size.z*scale;
+  const play=createPlay(rig.bones.pawL.getWorldPosition(new T.Vector3()),quiet);
+  const toy=createToy(scene,play.state,quiet),visitor=createVisitor(scene);
   const overviewTarget=rigProfile.cameraTarget?new T.Vector3(...rigProfile.cameraTarget):rigProfile.defaultFocus?
     model.localToWorld(new T.Vector3(...rigProfile.defaultFocus)):new T.Vector3(0,height*(rigProfile.targetHeight??.49),spanZ*.065);
   const target=overviewTarget.clone(),desiredTarget=target.clone();
@@ -142,7 +165,7 @@ export async function mountCatScene(canvas,options={}){
   const headWidth=Math.max(.32,(headSpan?.x||size.x*.40)*scale);
   const handZone=createHandZone(canvas,camera,model,rigProfile,(x,y)=>hit(x,y,true),headSpace,rig.motion);
   scene.add(camera);
-  const hand=__DEMO_CAT__?null:createReach(handModel,rig,camera,scale,mobile);
+  const hand=__DEMO_CAT__?null:createReach(handModel,rig,camera,scale,mobile,light.uniforms.dusk);
   const clearHand=()=>{rig.offerHand(null);hand?.set(null)};
   let framing='body';
   const shadows=cushionShadow(scene,renderer,rig,mobile);
@@ -153,10 +176,11 @@ export async function mountCatScene(canvas,options={}){
   }
   let width=0,viewH=0,dpr=1,disposed=false,screenEpoch=0,hitCache=null,activeView='front',lastTimestamp=0,frame=0;
   let yaw=views.front[0],pitch=views.front[1],desiredYaw=yaw,desiredPitch=pitch,zoomLevel=1;
-  let radius=4.0;
+  let radius=4.0,follow=0,pan=0;
   const minPitch=.105,maxPitch=1.48;
   function fit(){
     const tan=Math.tan(T.MathUtils.degToRad(camera.fov/2)),sy=Math.sin(yaw),cy=Math.cos(yaw),sp=Math.sin(pitch),cp=Math.cos(pitch);
+    if(framing==='home')return Math.max(3.42,5.85/camera.aspect)*zoomLevel*(1-.33*follow)/tan;
     if(framing==='face'){
       const distance=Math.max(1.05,headWidth*.781/tan,headWidth*.765/(tan*camera.aspect));
       return Math.max(1.05,distance*zoomLevel);
@@ -164,9 +188,9 @@ export async function mountCatScene(canvas,options={}){
     // Leave room for the front paws above the desktop controls.
     const usableHeight=clamp(1-172/viewH,.74,.817);
     const horizontal=tan*camera.aspect*.865,vertical=tan*usableHeight;
-    if(activeView==='front')return rigProfile.compositionDistance*scale*1.075*Math.max(.817/usableHeight,(camera.aspect<1?1.39:1.47)/camera.aspect)*zoomLevel;
+    if(activeView==='front')return rigProfile.compositionDistance*scale*1.36*Math.max(.817/usableHeight,(camera.aspect<1?1.39:1.47)/camera.aspect)*zoomLevel;
     let distance=1.85;
-    viewShift.subVectors(target,overviewTarget);
+    viewShift.subVectors(target,overviewTarget).sub(actor.position);
     // Fit the actual silhouette, including an upright tail. A bounding sphere
     // would waste most of a portrait screen when looking along the spine.
     for(const p of points){
@@ -187,25 +211,53 @@ export async function mountCatScene(canvas,options={}){
   }
   const baseline=target.clone(),tracking=new T.Vector3();
   function cameraStep(dt,immediate=false){
-    const f=immediate?1:1-Math.exp(-dt*9);
+    const f=immediate?1:1-Math.exp(-dt*6.8);
+    const fov=framing==='home'?28:rigProfile.focalAngle;
+    if(camera.fov!==fov){
+      camera.fov+=f*(fov-camera.fov);
+      if(Math.abs(camera.fov-fov)<.001)camera.fov=fov;
+      camera.updateProjectionMatrix();
+    }
     const {weight,pose}=rig.state;
-    const sit=weight*(pose.sit||0),walk=weight*(pose.stand||0);
-    if(framing==='face'){
+    const flight=play.state.phase==='watch'&&!quiet&&activeView==='home'?
+      T.MathUtils.smoothstep(play.state.age,0,1.8)*T.MathUtils.smoothstep(10-play.state.age,0,2.1):0;
+    const close=play.state.chasing&&!quiet&&activeView==='home'?1:1.64*flight;
+    pan+=((.83*flight)-pan)*(immediate?1:1-Math.exp(-dt*2.2));
+    if(Math.abs(pan)<.0001)pan=0;
+    follow+=(close-follow)*(immediate?1:1-Math.exp(-dt*2.35));
+    if(Math.abs(follow-close)<.001)follow=close;
+    const lookout=play.state.lookout,watchSit=lookout?lookout.pose.sit*lookout.weight:0;
+    const sit=weight*(pose.sit||0)+watchSit,walk=weight*(pose.stand||0)+play.state.route.lift;
+    if(framing==='home'){
+      desiredTarget.set(.05+actor.position.x*follow*.64-.24*watchSit,.84-.07*follow+.31*watchSit,.02+.24*follow);
+    }else if(framing==='face'){
       desiredTarget.copy(faceTarget).add(rig.motion);
       desiredTarget.y-=rig.state.nap*scale*.046;
       desiredTarget.z+=rig.state.nap*scale*.045;
       desiredTarget.x+=rig.state.nap*scale*.014;
       desiredTarget.y-=weight*pose.wash*scale*.021;
     }else{
-      desiredTarget.copy(baseline);
-      tracking.set(rig.motion.x*.59,scale*(.067*sit+.041*walk),rig.motion.z*.61);
+      desiredTarget.copy(baseline).add(actor.position);
+      tracking.set((rig.motion.x-actor.position.x)*.59,scale*(.067*sit+.041*walk),rig.motion.z*.61);
       desiredTarget.add(tracking);
+      desiredTarget.lerp(tracking.set(actor.position.x,1.05,0),play.state.route.lift);
     }
     target.lerp(desiredTarget,f);
-    yaw+=(desiredYaw-yaw)*f;pitch+=(desiredPitch-pitch)*f;
+    if(target.distanceToSquared(desiredTarget)<1e-10)target.copy(desiredTarget);
+    yaw+=(desiredYaw+pan-yaw)*f;pitch+=(desiredPitch-pitch)*f;
     const room=framing==='face'?1+.12*pose.wash*weight:activeView==='front'?
-      1+(.46*sit+.32*walk)*Math.cos(pitch):1;
-    radius+=(fit()*room-radius)*(immediate?1:1-Math.exp(-dt*10));
+      1+(.22*sit+.07*walk)*Math.cos(pitch):framing==='body'?1+.15*watchSit:1;
+    let distance=fit()*room;
+    if(framing==='body'&&play.state.route.lift){
+      // A raised, curled tail sweeps a much larger circle during a pivot
+      // than the resting silhouette. Fit its whole arc to avoid zooming
+      // in and out on every step, especially in the overhead view.
+      const tan=Math.tan(camera.fov*Math.PI/360);
+      const extent=1.17*Math.cos(pitch)+2.16*Math.sin(pitch);
+      const safe=zoomLevel*(1.1+Math.max(extent/.82,2.16/(camera.aspect*.89))/tan);
+      distance=T.MathUtils.lerp(distance,Math.max(safe,distance),T.MathUtils.smoothstep(play.state.route.lift,0,.92));
+    }
+    radius+=(distance-radius)*f;
     const flat=radius*Math.cos(pitch);
     camera.position.set(target.x+Math.sin(yaw)*flat,target.y+Math.sin(pitch)*radius,target.z+Math.cos(yaw)*flat);
     camera.lookAt(target);camera.updateMatrixWorld();rig.watch.frame(camera);
@@ -213,8 +265,8 @@ export async function mountCatScene(canvas,options={}){
   function setView(key,instant=false){
     const pose=views[key];if(!pose)return false;
     clearHand();
-    framing=key==='face'?'face':'body';baseline.copy(key==='side'?profileTarget:overviewTarget);
-    desiredYaw=yaw+T.MathUtils.euclideanModulo(pose[0]-yaw+Math.PI,TAU)-Math.PI;
+    framing=key==='home'||key==='face'?key:'body';baseline.copy(key==='side'?profileTarget:overviewTarget);
+    pan=0;desiredYaw=yaw+T.MathUtils.euclideanModulo(pose[0]-yaw+Math.PI,TAU)-Math.PI;
     desiredPitch=pose[1];zoomLevel=1;activeView=key;
     if(instant)cameraStep(0,true);
     hitCache=null;onCameraChange(key);return true;
@@ -222,17 +274,37 @@ export async function mountCatScene(canvas,options={}){
   function orbit(dx,dy){
     clearHand();
     const factor=4.35/Math.max(265,Math.min(width,viewH));
+    desiredYaw+=pan;pan=0;
     desiredYaw-=dx*factor;desiredPitch=clamp(desiredPitch+dy*factor,minPitch,maxPitch);
     if(activeView==='side')baseline.copy(overviewTarget);
     if(activeView!=='free'){activeView='free';onCameraChange('free')}hitCache=null;
   }
   function zoom(delta){zoomLevel=clamp(zoomLevel*Math.exp(clamp(delta,-240,240)*.0011),.62,1.48);hitCache=null}
+  const benchPlane=new T.Plane(new T.Vector3(0,1,0),0),location=new T.Vector3();
+  function cast(x,y){
+    const rect=canvas.getBoundingClientRect();
+    ndc.set((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2);
+    ray.setFromCamera(ndc,camera);return rect;
+  }
+  function spotAt(x,y,catHit){
+    cast(x,y);
+    if(ray.ray.intersectSphere(toy.bounds,location)&&(!catHit||ray.ray.origin.distanceTo(location)<catHit.distance))
+      return {ball:true};
+    if(catHit)return null;
+    const decoration=home.spotAt(ray.ray);
+    if(decoration)return decoration;
+    if(!ray.ray.intersectPlane(benchPlane,location))return null;
+    if(Math.abs(location.x)>bench.width*.5-.04||Math.abs(location.z)>bench.depth*.5-.04)return null;
+    if(location.x< -2.6&&location.z<-.58)return null;
+    const destination=clamp(location.x,-2.85,2.85);
+    if(Math.abs(destination-actor.position.x)<.42)return null;
+    return {x:destination};
+  }
   function hit(x,y,force=false){
     if(disposed)return null;
     const now=performance.now();
     if(!force&&hitCache&&Math.hypot(x-hitCache.x,y-hitCache.y)<1.15&&now-hitCache.at<62&&hitCache.epoch===screenEpoch)return hitCache.hit;
-    const rect=canvas.getBoundingClientRect();ndc.set((x-rect.left)/rect.width*2-1,1-(y-rect.top)/rect.height*2);
-    ray.setFromCamera(ndc,camera);
+    const rect=cast(x,y);
     rig.syncContacts();
     const first=ray.intersectObjects(rig.pickers,false)[0];let result=null;
     if(first){
@@ -285,7 +357,46 @@ export async function mountCatScene(canvas,options={}){
     return fallback;
   }
   const info={type:'WebGL',triangles:rig.triangles,bones:rig.boneCount,meshes:rig.renderMeshes.length,clips:rig.animationNames,frames:0};
-  let phase=rig.state.phase;
+  let phase=rig.state.phase,napOnRest=false;
+  const isMoving=()=>play.state.phase!=='rest';
+  function visit(spot){
+    if(!spot||!(spot.ball?play.chase():spot.window?play.watch():play.goTo(spot.x)))return false;
+    napOnRest=false;clearHand();rig.prepareWalk();
+    if(framing!=='home'||zoomLevel<.9||activeView==='free'&&(spot.ball||spot.window))setView('home',quiet);
+    const watching=evening?'窗边亮起一只萤火虫':'窗边飞来一只黄蝴蝶';
+    onReaction(spot.window?watching:spot.ball?'她盯住了毛线球':'她要换个地方趴一会儿','action');
+    return true;
+  }
+  function setPose(pose){
+    if(!isMoving())return rig.setPose(pose);
+    napOnRest=pose==='nap';
+    if(napOnRest){
+      play.cancel();
+      if(!isMoving()){napOnRest=false;return rig.setPose(pose)}
+      onReaction('等她停稳，就能趴下睡了','action');
+    }
+    return true;
+  }
+  function moveCat(dt){
+    const before=play.state.phase;
+    const state=play.update(dt,rig.state.nap<.04&&!rig.state.weight&&rig.nuzzle.amount<.08);
+    const {x,yaw}=state.route;
+    if(actor.position.x!==x||actor.rotation.y!==yaw){
+      actor.position.x=x;actor.rotation.y=yaw;actor.updateMatrixWorld(true);
+      sun.position.x=x-3.3;sun.target.position.x=x;
+    }
+    if(before!=='rest'||isMoving())hitCache=null;
+    if(before!==state.phase&&state.phase==='rest'){
+      if(napOnRest){napOnRest=false;rig.setPose('nap')}
+      else if(before==='walk')onReaction('在这儿趴好了','action');
+      options.onRest?.();
+    }
+    if(state.phase==='strike'&&before!=='strike')onReaction('伸爪，拨一下','action');
+    const watching=state.phase==='watch';
+    visitor.update(watching?(quiet?4.1:state.age):-1,night,x);
+    rig.update(dt,state,watching?visitor.position:null);
+    cameraStep(dt);toy.update(dt,camera);
+  }
   function tick(stamp){
     if(disposed)return;
     frame=requestAnimationFrame(tick);
@@ -297,19 +408,19 @@ export async function mountCatScene(canvas,options={}){
     const dt=lastTimestamp?Math.min(.1,interval/1000):1/30;
     if(lastTimestamp&&budget?.sample(interval))resize();
     lastTimestamp=stamp;
-    rig.update(dt);cameraStep(dt);
+    moveCat(dt);ambience(dt);
     if(phase!==rig.state.phase){
       phase=rig.state.phase;
       options.onPhase?.(phase,rig.state.heading);
     }
     const updatedSurface=hand?.update(dt);
     const refresh=budget?.shadow(stamp,updatedSurface);
-    if(!mobile||refresh==='seat')shadows.update();
+    if(!mobile||refresh==='seat')shadows.update(actor.position.x);
     if(refresh==='sun')renderer.shadowMap.needsUpdate=true;
     renderer.render(scene,camera);info.frames++;
   }
   resize();if(camera.aspect<.9&&!rigProfile.views?.front){desiredYaw=yaw=.39}
-  rig.update(0);cameraStep(0,true);shadows.update();
+  rig.update(0);cameraStep(0,true);toy.update(0,camera);ambience(0);shadows.update();
   // Compile and upload the first-person materials behind the near plane
   // during loading. The first brush shouldn't have to wait for a shader.
   if(hand){hand.root.position.z=.4;hand.root.visible=true}
@@ -320,15 +431,16 @@ export async function mountCatScene(canvas,options={}){
   function dispose(){
     disposed=true;cancelAnimationFrame(frame);ro.disconnect();rig.dispose();shadows.dispose();
     const geometries=new Set(),materials=new Set(),textures=new Set();
-    scene.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const m of [].concat(o.material))materials.add(m)});
+    for(const root of [scene,home.room])root.traverse(o=>{if(o.geometry)geometries.add(o.geometry);if(o.material)for(const m of [].concat(o.material))materials.add(m)});
     for(const m of materials)for(const val of Object.values(m))if(val?.isTexture)textures.add(val);
     for(const g of geometries)g.dispose();for(const m of materials)m.dispose();for(const t of textures)t.dispose();
-    env?.dispose();panorama?.dispose();sun.shadow.dispose();renderer.dispose();
+    home.dispose();light.dispose();env?.dispose();panorama?.dispose();sun.shadow.dispose();renderer.dispose();
   }
-  const api={hit,pet:rig.pet,release:rig.release,call:rig.call,setPose:rig.setPose,setView,orbit,zoom,resize,projectPart,dispose,info,
+  const api={hit,spotAt,visit,isMoving,pet:rig.pet,release:rig.release,call:rig.call,setPose,setView,orbit,zoom,resize,projectPart,dispose,info,
+    setEvening:on=>{evening=!!on},
     setHand:hand?.set,chinPoint,
     handSpan:()=>viewH*scale*.089/(2*radius*Math.tan(T.MathUtils.degToRad(camera.fov/2))),
     probeHand:handZone.probe,handRestPoint:handZone.restPoint,offerHand:(near,sample)=>rig.offerHand(near,sample,camera),clearHand,getNuzzle:()=>({...rig.nuzzle}),
-    getView:()=>activeView,getCamera:()=>({yaw,pitch,radius}),getPose:()=>({...rig.motor,...rig.state})};
+    getView:()=>activeView,getCamera:()=>({yaw,pitch,radius}),getPose:()=>({...rig.motor,...rig.state,activity:play.state.phase,chasing:play.state.chasing,watching:play.state.watching,napOnRest})};
   options.onReady?.(api);return api;
 }

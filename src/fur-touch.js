@@ -1,3 +1,4 @@
+import {windowBeam} from './sunlight.js';
 import {Vector2,Vector3,Vector4,Matrix4,InstancedBufferAttribute,InstancedBufferGeometry,Float32BufferAttribute,MathUtils,DoubleSide,ShaderChunk} from 'three';
 
 // One groom guide in the GLB contains a root, mid point and tapered end.
@@ -53,7 +54,7 @@ function fibres(base,mobile){
 }
 
 const contactShader=`
-varying float rootHeight;
+varying vec3 roomPt;
 varying vec2 coatLight;
 uniform vec4 coatContact,oldTouch,trailingTouch;
 uniform vec3 coatDirection,oldSweep,trailingSweep;
@@ -162,7 +163,7 @@ vColor.a=.59+.248*strandRand.y;
 
 // Balance the photographed coat with the actual room light. Back-facing parts
 // of a curved fibre use the surface normal, including on a silhouette.
-export function fitFurTouch(model,mobile){
+export function fitFurTouch(model,mobile,light){
   const fur=model.getObjectByName('Mikan_Groom');
   if(!fur)return null;
   const base=fur.geometry;
@@ -209,7 +210,11 @@ export function fitFurTouch(model,mobile){
     if(m.name==='Silk'){
       m.transparent=true;m.opacity=.71;m.depthWrite=false;m.roughness=.92;
       m.toneMapped=false;
-      m.onBeforeCompile=s=>{s.fragmentShader=s.fragmentShader.replace('#include <opaque_fragment>','outgoingLight=vec3(.95,.857,.688);\n#include <opaque_fragment>')};
+      m.onBeforeCompile=s=>{
+        s.uniforms.dusk=light.dusk;
+        s.fragmentShader='uniform float dusk;\n'+s.fragmentShader.replace('#include <opaque_fragment>',
+          'outgoingLight=mix(vec3(.95,.857,.688),vec3(.48,.359,.238),dusk);\n#include <opaque_fragment>');
+      };
     }
     if(updates.has(m)||['Iris','Onyx','Glaze','Silk'].includes(m.name))return;
     updates.add(m);
@@ -231,7 +236,7 @@ export function fitFurTouch(model,mobile){
     m.onBeforeCompile=shader=>{
       shader.uniforms.coatContact=contact;
       shader.uniforms.coatDirection=direction;
-      Object.assign(shader.uniforms,{oldTouch,trailingTouch,oldSweep,trailingSweep,handWeight,handPads,fallDirection,
+      Object.assign(shader.uniforms,light,{oldTouch,trailingTouch,oldSweep,trailingSweep,handWeight,handPads,fallDirection,
         chinLow:chin.uniform,mittenLeft:left.uniform,mittenRight:right.uniform});
       shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+contactShader+(isFur?clusterShader:''));
       if(isFur){
@@ -253,14 +258,14 @@ export function fitFurTouch(model,mobile){
         shader.vertexShader=shader.vertexShader.replace('#include <skinning_vertex>',
           '#include <skinning_vertex>\ntransformed=mix(transformed,brush(transformed,normalize(objectNormal),'+(isFur?'t':'0.')+'),'+where+');');
       }
-      shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','coatLighting(transformed);\nrootHeight=(modelMatrix*vec4(transformed,1.)).y;\n#include <project_vertex>');
-      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\nvarying float rootHeight;\nvarying vec2 coatLight;');
+      shader.vertexShader=shader.vertexShader.replace('#include <project_vertex>','coatLighting(transformed);\nroomPt=(modelMatrix*vec4(transformed,1.)).xyz;\n#include <project_vertex>');
+      shader.fragmentShader=shader.fragmentShader.replace('#include <common>','#include <common>\n'+windowBeam+'\nvarying vec2 coatLight;');
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec3 bounced=outgoingLight*vec3(.99,1.0,1.01);
         float ambient=${isFur?'.75':facial?'.78':'.63'};
         outgoingLight=mix(bounced,diffuseColor.rgb,ambient);
         ${facial?'outgoingLight+=moisture*(.72*reflectedLight.directSpecular+.85*reflectedLight.indirectSpecular);':''}
-        outgoingLight*=mix(vec3(.25,.208,.165),vec3(1.),smoothstep(-.027,.105,rootHeight));
+        outgoingLight*=mix(vec3(.25,.208,.165),vec3(1.),smoothstep(-.027,.105,roomPt.y));
         outgoingLight*=1.-vec3(.88,.95,1.)*coatLight.x;
         ${isFur?`
           float tilt=abs(dot(normal,normalize(vViewPosition)));
@@ -269,6 +274,20 @@ export function fitFurTouch(model,mobile){
           // A fixed alpha would always mask the same samples at the
           // silhouette and expose a geometric line through the fluffed coat.
           diffuseColor.a=mix(1.,vColor.a,smoothstep(.22,.67,tilt));`:''}
+        // The portrait pigment bypasses the renderer's tone mapping. Relight
+        // it in world space so the lamp stays on the right as the cat turns.
+        vec3 nWorld=inverseTransformDirection(normal,viewMatrix);
+        float gold=max(0.,dot(nWorld,normalize(vec3(.48,.49,-.67))));
+        float moon=max(0.,dot(nWorld,normalize(vec3(-.72,.39,-.3))));
+        vec3 evening=vec3(.34,.29,.31)+vec3(.48,.27,.11)*gold+vec3(.08,.15,.31)*moon;
+        vec3 day=vec3(.79,.818,.89)+vec3(.31,.26,.15)*beamAt(roomPt);
+        outgoingLight*=mix(day,evening,dusk);
+        if(firefly.w>0.){
+          vec3 toFly=firefly.xyz-roomPt;
+          float light=firefly.w/(1.+12.*dot(toFly,toFly));
+          light*=.39+.61*max(0.,dot(nWorld,normalize(toFly)));
+          outgoingLight+=light*vec3(.87,.51,.13)*(.19+diffuseColor.rgb);
+        }
         #include <opaque_fragment>`);
     };
     m.customProgramCacheKey=()=>'mikan-coat-'+[isFur,flexible,facial,muzzle].join('-');

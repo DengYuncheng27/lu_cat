@@ -11,7 +11,7 @@ function close(lid,x){
   for(let i=0;i<4;i++)lid[i]=Math.max(0,1-Math.abs(a-(i+1)));
 }
 
-export function installEyes(model){
+export function installEyes(model,{dusk,firefly}){
   const eyes=['L','R'].map((side,i)=>{
     const globe=model.getObjectByName('eye'+side);
     const iris=model.getObjectByName('Amber'+side);
@@ -29,6 +29,8 @@ export function installEyes(model){
     // The window stays fixed in the room. The optical reflection moves
     // across the curved cornea as the cat turns and the viewer walks around.
     lens.onBeforeCompile=shader=>{
+      Object.assign(shader.uniforms,{dusk,firefly});
+      shader.fragmentShader='uniform float dusk; uniform vec4 firefly;\n'+shader.fragmentShader;
       shader.fragmentShader=shader.fragmentShader.replace('#include <opaque_fragment>',
         `vec3 incident=normalize(vViewPosition);
         vec3 refl=inverseTransformDirection(reflect(-incident,normal),viewMatrix);
@@ -49,7 +51,10 @@ export function installEyes(model){
         vec3 cool=vec3(.58,.71,.87);
         outgoingLight=cool*(.16+.91*windowpane+.64*light+.41*arch+1.21*glint+.13*veil)
           +vec3(.53,.395,.25)*(bounce+.36*sill)+reflectedLight.indirectSpecular*1.81;
-        diffuseColor.a=clamp(.031+.30*fresnel+.50*windowpane+.43*light+.18*arch+.21*bounce+.36*glint+.035*veil+.045*sill,.018,.82);
+        vec3 fly=(viewMatrix*vec4(firefly.xyz,1.)).xyz+vViewPosition;
+        float gleam=firefly.w*pow(max(0.,dot(normalize(fly),reflect(-incident,normal))),182.);
+        outgoingLight=outgoingLight*mix(vec3(1.),vec3(.48,.58,.88),dusk)+gleam*vec3(3.,1.72,.46);
+        diffuseColor.a=clamp(.031+.71*gleam+.30*fresnel+.50*windowpane+.43*light+.18*arch+.21*bounce+.36*glint+.035*veil+.045*sill,.018,.82);
         #include <opaque_fragment>`);
     };
     lens.customProgramCacheKey=()=>'mikan-cornea-1';
@@ -58,8 +63,8 @@ export function installEyes(model){
     iris.material.roughness=.84;
     iris.material.toneMapped=false;
     iris.material.onBeforeCompile=shader=>{
-      shader.uniforms.lidDrop=shade;
-      shader.fragmentShader='uniform float lidDrop;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+      shader.uniforms.lidDrop=shade;shader.uniforms.dusk=dusk;
+      shader.fragmentShader='uniform float lidDrop,dusk;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
         vec3 pigment=mix(diffuseColor.rgb,outgoingLight,.25);
         float l=dot(pigment,vec3(.3,.59,.11));
         float v=vMapUv.y;
@@ -72,6 +77,7 @@ export function installEyes(model){
         float inner=distance(vMapUv,vec2(.53,.465));
         float caustic=exp(-570.*(inner-.373)*(inner-.373))*smoothstep(.5,.83,v);
         outgoingLight+=iris*vec3(.48,.35,.155)*caustic*edge;
+        outgoingLight*=mix(vec3(1.),vec3(.62,.55,.49),dusk);
         #include <opaque_fragment>`);
     };
     iris.material.envMapIntensity=.40;
@@ -116,7 +122,7 @@ export function installEyes(model){
     x=damp(x,clamp(look.x+gazeX*focus*.172+drift*sx,-.238,.238),12,dt);
     y=damp(y,clamp(look.y+gazeY*focus*.145+drift*sy-.021+.025*alert,-.174,.18),11,dt);
     soft=damp(soft,Math.max(.067+.027*Math.sin(t*.82)-alert*.103-.047*attention-.062*look.weight,relax,Math.min(1.055,lean*1.32)),5.9,dt);
-    size=damp(size,clamp(.435+.18*attention+.14*look.weight+.04*Math.cos(t*.53)+.36*alert+.29*nap,0,1),2.93,dt);
+    size=damp(size,clamp(.435+.31*dusk.value+.18*attention+.14*look.weight+.04*Math.cos(t*.53)+.36*alert+.29*nap,0,1),2.93,dt);
     for(const eye of eyes){
       eye.globe.quaternion.multiply(rotation.setFromEuler(euler.set(-y,x-eye.side*.026*focus,0,'XYZ')));
       const wink=soft+.06*lean*side*eye.side*(1-smooth((soft-.75)*4));

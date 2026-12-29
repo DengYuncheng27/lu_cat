@@ -1,3 +1,5 @@
+import {softGoods} from './blanket.js';
+import {fabricMap} from './sunlight.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js';
 
@@ -93,74 +95,55 @@ function cylinder(p,top,base,h,mat,x,y,z) {
   const m=new T.Mesh(new T.CylinderGeometry(top,base,h,24),mat);m.position.set(x,y,z);
   m.castShadow=m.receiveShadow=true;p.add(m);return m;
 }
-function plant(p,x,z,scale){
-  const g=new T.Group();g.position.set(x,-.76,z);g.scale.setScalar(scale);p.add(g);
-  const pot=material('#b77c52');cylinder(g,.235,.17,.36,pot,0,.18,0);
-  cylinder(g,.247,.23,.04,pot,0,.36,0);cylinder(g,.218,.218,.012,material('#413c2b'),0,.384,0);
-  const leafMats=['#40593d','#536549','#718158'].map(c=>material(c,{side:T.DoubleSide}));
-  const stalk=material('#6d6545');
-  for(let i=0;i<11;i++){
-    const a=i*2.399,rad=.27+.13*Math.sin(i*1.8),height=.82+.43*Math.sin(i*.85);
-    const o=new T.Vector3(0,.37,0),mid=new T.Vector3(Math.cos(a)*rad*.38,height*.84,Math.sin(a)*rad*.38);
-    const end=new T.Vector3(Math.cos(a)*rad,height,Math.sin(a)*rad);
-    const path=new T.QuadraticBezierCurve3(o,mid,end);
-    const stem=new T.Mesh(new T.TubeGeometry(path,7,.008,4,false),stalk);g.add(stem);
-    const side=new T.Vector3(-Math.sin(a),0,Math.cos(a)),dir=new T.Vector3(Math.cos(a),0,Math.sin(a));
-    const values=[],idx=[];
-    for(let j=0;j<=8;j++){
-      const t=j/8,w=Math.sin(t*Math.PI)*(.058+(i%3)*.012);
-      const center=end.clone().addScaledVector(dir,.35*t);center.y+=.075*Math.sin(Math.PI*t)-.10*t*t;
-      for(const k of [-1,0,1]){const v=center.clone().addScaledVector(side,k*w);v.y+=k?-.032*Math.sin(Math.PI*t):0;values.push(...v.toArray())}
-      if(j<8){const l=j*3;idx.push(l,l+3,l+1,l+1,l+3,l+4,l+1,l+4,l+2,l+2,l+4,l+5)}
-    }
-    const geo=new T.BufferGeometry();geo.setAttribute('position',new T.Float32BufferAttribute(values,3));geo.setIndex(idx);geo.computeVertexNormals();
-    const leaf=new T.Mesh(geo,leafMats[i%3]);leaf.castShadow=true;g.add(leaf);
-  }
+export function softShade(parent,x,y,z,w,d,amount=.35,r=0){
+  const map=fabricMap(128,128,c=>{
+    const g=c.createRadialGradient(64,64,1,64,64,64);
+    g.addColorStop(0,'#1e120a');g.addColorStop(.45,'#281711b3');g.addColorStop(1,'#3d210700');
+    c.fillStyle=g;c.fillRect(0,0,128,128);
+  });
+  const shadow=new T.Mesh(new T.PlaneGeometry(w,d),new T.MeshBasicMaterial({
+    map,transparent:true,opacity:amount,depthWrite:false,toneMapped:false
+  }));
+  shadow.rotation.order='YXZ';shadow.rotation.set(-Math.PI/2,r,0);
+  shadow.position.set(x,y,z);parent.add(shadow);
+  return shadow;
 }
 
-export async function furnish(scene,showRoom=true,options={}) {
-  const g=new T.Group();scene.add(g);
-  const linen=textile(),grain=timber(),wall=material('#d8c8b7'), trim=material('#c4af96'),wood=material('#d6bd96',{map:grain});
-  if(showRoom)block(g,0,-.80,0,16,.08,16,wood);
-  const rug=material('#b2a18e',{map:linen});
-  if(showRoom)block(g,0,-.749,.07,5.9,.023,4.5,rug,.01);
-  const swatch=options.fabricUrl?await realLinen(options.fabricUrl,options.fabricNormalUrl):null;
-  const couch=swatch?material('#ffffff',{map:swatch.map,normalMap:swatch.normal,normalScale:new T.Vector2(.32,.32),roughness:.96}):
-    material('#d8c4a8',{map:linen,bumpMap:linen,bumpScale:.009});
-  const spec=options.rigProfile?.cushion||{},w=spec.width??3.80,d=spec.depth??2.88;
-  const seat=new T.Group();seat.position.set(spec.x||0,0,spec.z||0);seat.rotation.y=spec.yaw||0;g.add(seat);
-  block(seat,0,-.41,0,w-.12,.43,d-.11,couch,.11);
-  const top=new T.Mesh(pillow(w,d),couch);top.castShadow=top.receiveShadow=true;seat.add(top);
-  seam(seat,w*1.003,d*1.003,-.172,.21,material('#9b8773'));
-  for(const x of [-w*.395,w*.395])for(const z of [-d*.37,d*.37])cylinder(seat,.085,.065,.16,wood,x,-.68,z);
-  if(!showRoom)return g;
+export const bench={width:8.90,depth:3.92,floor:-1.68};
 
-  // Furnish the whole room; the view remains coherent behind the cat.
-  for(const [x,z,w,d] of [[0,-4.6,12,.12],[0,5.1,12,.12],[-5.7,.25,.12,9.8],[5.7,.25,.12,9.8]]){
-    block(g,x,1.9,z,w,5.3,d,wall);
-    block(g,x,-.66,z,w+(w<1?.05:0),.19,d+(d<1?.05:0),trim);
+export async function furnish(scene,light,options) {
+  const seat=new T.Group();seat.name='Window seat';scene.add(seat);
+  const {width:w,depth:d,floor}=bench;
+  const swatch=options.fabricUrl?await realLinen(options.fabricUrl,options.fabricNormalUrl):null;
+  const couch=light.receive(swatch?
+    material('#f7efed',{map:swatch.map,normalMap:swatch.normal,normalScale:new T.Vector2(.31,.31),roughness:.96}):
+    material('#d8c4a8',{map:textile()}));
+  if(swatch)for(const map of Object.values(swatch))if(map)map.repeat.set(6.4,2.9);
+  const seatBase=light.receive(material('#b9a893',{map:couch.map}));
+  block(seat,0,-.46,0,w-.08,.48,d-.10,seatBase,.116);
+  const top=new T.Mesh(pillow(w,d),couch);top.receiveShadow=true;seat.add(top);
+  const piping=material('#97775a');
+  seam(seat,w*1.003,d*1.003,-.172,.21,piping);
+  seam(seat,w-.19,d-.2,-.633,.2,piping);
+  const wood=light.receive(material('#efe5d6',{map:timber(),roughness:.61}));
+  block(seat,0,-.747,0,w-.1,.15,d-.15,wood,.052);
+  block(seat,0,-.864,0,w-.49,.17,d-.52,wood,.015);
+  const brass=material('#b98d4e',{metalness:.69,roughness:.41});
+  for(const x of [-3.82,3.82])for(const z of [-1.37,1.37]){
+    const leg=cylinder(seat,.154,.102,.81,wood,x,-1.24,z);
+    leg.rotation.z=Math.sign(x)*.115;leg.rotation.x=-Math.sign(z)*.092;
+    cylinder(seat,.106,.101,.091,brass,x+Math.sign(x)*.045,floor+.076,z+Math.sign(z)*.036);
   }
-  const moss=material('#9b9e86',{map:linen}), throwFabric=material('#d7b99d',{map:linen});
-  block(g,-1.44,-.20,-3.32,3.52,.66,1.23,moss,.16);
-  block(g,-1.44,.26,-3.77,3.44,.91,.35,moss,.14);
-  for(const x of [-3.05,.17])block(g,x,.08,-3.31,.29,.67,1.25,moss,.14);
-  for(const x of [-2.14,-.74])block(g,x,.145,-3.26,1.36,.19,.92,moss,.082);
-  const cushion=block(g,-2.52,.42,-3.50,.57,.57,.22,throwFabric,.12);cushion.rotation.set(-.17,.08,-.19);
-  plant(g,1.55,-3.65,1.60);
-  const frame=material('#956e51'), mat=material('#eae0cc');
-  for(const [x,y,w,h] of [[-1.96,1.56,.86,1.10],[-.83,1.57,.70,.88]]){
-    block(g,x,y,-4.47,w,h,.055,frame,.01);block(g,x,y,-4.43,w-.045,h-.045,.03,mat);
-    const piece=block(g,x-.025,y-.04,-4.409,w*.61,h*.56,.008,material(x<-1?'#ab9b7a':'#9eaa9c'));piece.rotation.z=x<-1?.05:-.04;
-  }
-  block(g,2.30,.03,2.8,1.18,.085,.71,wood,.035);
-  for(const x of [1.82,2.78])for(const z of [2.56,3.04])block(g,x,-.36,z,.055,.79,.055,wood);
-  const books=['#aa8a72','#c8bd9f','#77847a'].map(c=>material(c));
-  for(let i=0;i<3;i++)block(g,2.25,.10+i*.057,2.77,.45-i*.023,.052,.31,books[i],.009).rotation.y=i*.10;
-  plant(g,-3.55,2.7,1.18);
-  // A bright window with a wooden sash on the eastern wall.
-  const glass=new T.MeshBasicMaterial({color:'#e3e5cf'});
-  block(g,5.60,1.68,.05,.06,2.40,3.42,wood);block(g,5.55,1.68,.05,.04,2.28,3.29,glass);
-  block(g,5.51,1.68,.05,.05,2.30,.055,wood);block(g,5.51,1.56,.05,.05,.045,3.3,wood);
-  block(g,5.49,.45,.05,.28,.08,3.53,wood);
-  return g;
+  const cushions=softGoods(seat,light);
+  const contacts=[
+    softShade(seat,-3.30,.002,-1.13,2.33,1.36,.76,-.12),
+    softShade(seat,-3.76,.002,-.74,1.31,.77,.72,.24),
+    softShade(seat,-3.07,.002,-.88,1.91,1.13,.38,-.28)
+  ];
+  const strengths=contacts.map(o=>o.material.opacity);
+  softShade(seat,3.21,.002,1.58,2.45,.71,.42);
+  return (x,view)=>{
+    const visibility=cushions(x,view);
+    contacts.forEach((shade,i)=>{shade.material.opacity=strengths[i]*visibility});
+  };
 }
