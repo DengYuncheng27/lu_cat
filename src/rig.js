@@ -52,7 +52,8 @@ function pickMesh(mesh,mat,transforms,mobile){
   const box=proxyGeo.boundingBox=new T.Box3();
   proxyGeo.boundingSphere=new T.Sphere();
   if(mobile)pick.raycast=contactRay(pick);
-  const morph=mesh.name.startsWith('Lids'),vec=new T.Vector3();
+  const morph=mesh.name.startsWith('Lids')||mesh.morphTargetDictionary?.Resting!==undefined||
+    mesh.morphTargetDictionary?.Lifted!==undefined,vec=new T.Vector3();
   function sync(){
     box.makeEmpty();
     for(let i=0,k=0;i<chosen.length;i++,k+=3){
@@ -106,14 +107,14 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
   const tailParts=new Map(tail.map((b,i)=>[b.name,i>=tail.length*.65?'tailTip':'tail']));
   function label(name){
     const side=name.slice(-1);
-    if(/^foreLower|^pastern|^paw|^toe/.test(name))return 'paw'+side;
-    if(/^hindLower|^hindPastern|^hindPaw/.test(name))return 'hindPaw'+side;
+    if(/^(foreLower|pastern|paw|toe|brachioradialis|carpus|metacarpal)/.test(name))return 'paw'+side;
+    if(/^(hindLower|hindPastern|hindPaw|gastrocnemius|calcaneus|metatarsal)/.test(name))return 'hindPaw'+side;
     return tailParts.get(name)||'body';
   }
   const pickers=[],partByObject=new Map(),refs={};
   const pickMaterial=new T.MeshBasicMaterial({side:T.DoubleSide});
   const skin=renderMeshes[0].skeleton,transforms=skin.bones.map(()=>new T.Matrix4()),samplers=[];
-  const posture=createPosture(model,bones,profile,skin);
+  const posture=createPosture(model,bones,profile);
   let dirty=true;
   function syncContacts(){
     if(!dirty)return;
@@ -360,6 +361,13 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
       look.x=T.MathUtils.lerp(.082*paw+.18*notice+.17*ear,look.x,hand);
       look.y=T.MathUtils.lerp(-.17*paw+.045*glance,look.y,hand);
     }
+    if(route?.active){
+      // The pupils anticipate a change of heading and glance down toward
+      // the next foothold. The physical head follows the path in posture.
+      look.weight=route.lift;
+      look.x=.15*route.steer*route.lift;
+      look.y=-(.039+.054*route.arrival)*route.lift;
+    }
     if(visitor&&play?.lookout){
       const {pose,weight}=play.lookout;
       const aim=v.copy(visitor).sub(headOrigin).sub(posture.motion);
@@ -433,7 +441,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
       attention:Math.max(affection.amount,look.weight,comfort,alert),recent:time-lastTouch});
     caress.update(dt,time);
     followCushion();
-    posture.apply(play?.lookout||state,state.heading,play);
+    posture.apply(play?.lookout||state,state.heading,play,affection.attention);
     if(!quiet)trackBall(dt,play,look,wake*(1-state.weight));
     if(route){
       // The gaze, close-up camera and offered palm share one world-space anchor.
@@ -442,6 +450,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
       posture.motion.z+=route.z;
     }
     model.updateMatrixWorld(true);
+    posture.deform?.(dt);
     // A shadow pass can reuse the previous frame's skin palette. Publish the
     // new pose before the contact pass, especially when a paw leaves the seat.
     if(state.weight||busy)skin.update();
@@ -449,7 +458,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
     const soothing=Math.max((state.pose.soft||0)*state.weight,.55*comfort+.21*knead,.79*lift,1.09*chinRest,.5*motor.head,
       time-lastHold<.25?.48+.49*comfort:0);
     const closure=Math.max(smooth(settle*1.28),state.pose.lick*state.weight);
-    eyes.update(dt,time,{...affection,look,lean:affection.amount,nap:closure,alert,quiet,relax:soothing});
+    eyes.update(dt,time,{...affection,look,lean:affection.amount,nap:closure,alert,quiet,relax:soothing,moving:!!route?.active});
     for(let i=0;i<2;i++){
       const w=whiskers[i].morphTargetInfluences;
       const touch=(i===0?1:-1)*affection.side>0?.81:.27;

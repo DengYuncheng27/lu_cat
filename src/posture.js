@@ -1,4 +1,8 @@
-import {Vector3,Quaternion,Euler,Matrix4,MathUtils,Mesh,MeshStandardMaterial,SphereGeometry} from 'three';
+import {Vector3,Quaternion,Euler,MathUtils,Mesh,MeshStandardMaterial,SphereGeometry} from 'three';
+import {settlePaw,settleHindPaw} from './settle-paws.js';
+import {createForeLimb} from './fore-limb.js';
+import {createHindLimb} from './hind-limb.js';
+import {createMuscles} from './muscles.js';
 import {createLegs} from './stride-legs.js';
 import {contactTime} from './play.js';
 
@@ -24,83 +28,10 @@ function makeTongue(head){
   return mesh;
 }
 
-// With the foreleg folded, part of the left shoulder was bound to the wrist
-// side of the elbow. Transfer that influence once, before the picker and
-// the groom copy the weights. This leaves the original bind pose unchanged.
-function bindShoulder(mesh,upper,lower){
-  const {position,skinIndex:index,skinWeight:weight}=mesh.geometry.attributes;
-  for(let i=0;i<position.count;i++){
-    const y=position.getY(i);
-    if(y<=.039||y>.15)continue;
-    let from=-1,to=-1,empty=-1;
-    for(let j=0;j<4;j++){
-      if(!weight.getComponent(i,j))empty=j;
-      else if(index.getComponent(i,j)===lower)from=j;
-      else if(index.getComponent(i,j)===upper)to=j;
-    }
-    if(to<0)to=empty;
-    if(from<0||to<0)continue;
-    const before=weight.getComponent(i,from);
-    const moved=before*.94*MathUtils.smoothstep(y,.039,.094);
-    index.setComponent(i,to,upper);
-    weight.setComponent(i,from,before-moved);
-    // Read the stored value back so quantized weights retain the exact sum.
-    weight.setComponent(i,to,weight.getComponent(i,to)+before-weight.getComponent(i,from));
-  }
-}
-
-// In the lying pose the bib spreads flat over the cushion. Draw it back
-// between the shoulders as she rises, without scaling the neck or the legs.
-// The same bone palette drives the skin, coat and contact surfaces.
-function foldedCoat(skin,bones){
-  const shape=new Matrix4();
-  function bind(bone){
-    const inverse=skin.boneInverses[skin.bones.indexOf(bone)],rest=inverse.clone();
-    return ()=>inverse.multiplyMatrices(shape,rest);
-  }
-  const chest=bind(bones.chest),left=bind(bones.foreLowerL),right=bind(bones.foreLowerR);
-  const back=bind(bones.root),waist=bind(bones.spine);
-  const hips=[bind(bones.hindUpperL),bind(bones.hindUpperR)];
-  const knees=[bind(bones.hindLowerL),bind(bones.hindLowerR)];
-  const leftHock=bind(bones.hindPasternL),rightHock=bind(bones.hindPasternR);
-  let last=0,standing=0,raised=0;
-  return (f,h=0,lift=0)=>{
-    if(last===f&&standing===h&&raised===lift)return;
-    last=f;raised=lift;
-    shape.set(1-.28*f,-.28*f,0,-.014*f,
-              0,1-.19*f,.095*f,.004*f,
-              0,.30*f,1-.25*f,.002*f,
-              0,0,0,1);
-    chest();
-    // Ease the elbow tufts into the forelegs when they rotate upright.
-    shape.makeScale(1-.13*f,1-.38*f,1-.08*f).setPosition(0,-.006*f,-.004*f);
-    right();
-    if(lift)shape.makeScale(1-.13*f+.11*lift,1-.38*f+.19*lift,1-.08*f+.06*lift)
-      .setPosition(0,-.006*f,-.004*f);
-    left();
-    if(h===standing)return;
-    standing=h;
-    // In the resting mesh the haunches spread across the seat. Gather the
-    // coat around the upright hind legs without scaling the planted feet.
-    shape.makeScale(1-.095*h,1-.115*h,1-.095*h);
-    back();waist();
-    shape.makeScale(1-.26*h,1-.08*h,1-.23*h);
-    for(const hip of hips)hip();
-    shape.makeScale(1-.53*h,1-.51*h,1-.52*h).setPosition(.011*h,.009*h,-.009*h);
-    for(const knee of knees)knee();
-    // The two folded hocks have different bind axes. The right one lies
-    // nearly along X, with the long inner fringe spread out along Z.
-    shape.makeScale(1-.16*h,1-.46*h,1-.25*h).setPosition(0,0,.006*h);
-    leftHock();
-    shape.makeScale(1-.21*h,1-.43*h,1-.67*h).setPosition(0,0,.002*h);
-    rightHock();
-  };
-}
-
 // Layer character-space landmarks on top of gaze, breath and touch.
 // The shoulder can move independently of a planted foot. The endpoints are
 // explicit so fur, skin, shadow and the picker all see the same skeleton.
-export function createPosture(model,bones,profile,skin){
+export function createPosture(model,bones,profile){
   const bind={},rest={},joint={},inverse={},neutral=new Quaternion();
   for(const [name,b] of Object.entries(bones)){
     bind[name]=b.position.clone();
@@ -109,11 +40,6 @@ export function createPosture(model,bones,profile,skin){
     inverse[name]=new Quaternion();
   }
   const full=!!bones.foreUpperL;
-  if(full){
-    const upper=skin.bones.indexOf(bones.foreUpperL),lower=skin.bones.indexOf(bones.foreLowerL);
-    for(const name of ['MittenL','Mikan_Groom'])bindShoulder(model.getObjectByName(name),upper,lower);
-  }
-  const tuck=full?foldedCoat(skin,bones):null;
   const tongue=makeTongue(bones.head);
   const lip=vec(...profile.targets.nose).sub(rest.head).add(vec(0,-.022,-.012));
   const lateral=vec(.53,0,.85).normalize();
@@ -179,13 +105,20 @@ export function createPosture(model,bones,profile,skin){
       .addScaledVector(across,Math.sign(side)*leg.height*.007);
     return {foot,lift:leg.height,turn:MathUtils.lerp(leg.from.yaw,leg.to.yaw,leg.blend)-j.yaw};
   }
-  const strideLegs=createLegs({bones,bind,rest,full,model,link,place,contact,forward,up});
+  const fore=full&&createForeLimb({rest,forward});
+  const hind=full&&{
+    L:createHindLimb({rest,forward,up,side:'L'}),
+    R:createHindLimb({rest,forward,up,side:'R'})
+  };
+  const shape={walk:0,sit:0,stand:0,hips:0,stretch:0};
+  const deform=profile.anatomy&&createMuscles({model,bones,rest,fore,shape,forward,anatomy:profile.anatomy});
+  const strideLegs=createLegs({bones,bind,full,model,link,place,contact,forward,up,fore,hind});
   function walk(j,pursuit){
     const t=j.cycle*2*Math.PI,h=j.lift;
     // Transfer weight onto the supporting side just before the other paw
     // lifts. The hips run a little over a fifth of a stride ahead of the ribs.
     const sway=.008*Math.cos(t+.89)*j.drive,hipSway=.0065*Math.cos(t+2.27)*j.drive;
-    const bob=.0044*Math.cos(2*t+1.26)*j.drive,hipRise=.0036*Math.cos(2*t+4.01)*j.drive;
+    const bob=.0052*Math.cos(2*t+1.26)*j.drive,hipRise=.0055*Math.cos(2*t+4.01)*j.drive;
     const stalk=pursuit*(.42+.58*MathUtils.smoothstep(3-j.remaining,0,2.78));
     const look=j.glance,lead=.49*j.steer,lag=.37*j.trail;
     // The chest pushes up before the hips and lowers first on the last step.
@@ -198,7 +131,7 @@ export function createPosture(model,bones,profile,skin){
       const bend=(arc>0?lead:lag)*arc;
       return rest[name].clone().lerp(landmark(along,side+bend,y,j.x),h);
     };
-    tuck?.(.91*h,h);
+    shape.walk=h;
     if(full)place('root',standing('root',-.132,hipSway,.201+hipRise+shift),rot(0,lag*h,-3.3*hipSway));
     const spine=standing('spine',-.045,.45*hipSway+.25*sway,(full?.191:.182)+hipRise*.5-.004*stalk);
     place('spine',spine,rot(0,(.45*lag-.05)*h,-1.6*hipSway));
@@ -220,7 +153,7 @@ export function createPosture(model,bones,profile,skin){
     strideLegs({j,h,sway,bob,hipSway,standing,frontShift:-.012*stalk-shift,rearShift:shift+hipRise});
     // Peel the tail off the cushion from the base. The tip trails the
     // pelvis through a turn and comes back round the outside of the haunch.
-    let p=standing(tail[0],-.166,hipSway,(full?.198:.173)+hipRise+.6*shift);
+    let p=standing(tail[0],full?-.186:-.166,hipSway,(full?.234:.173)+hipRise+.6*shift);
     const sweep=new Quaternion();
     // Raise the base before rounding the cushions at the left end. On the
     // return, tuck the tip sooner so it doesn't sweep through the window.
@@ -228,16 +161,23 @@ export function createPosture(model,bones,profile,skin){
     const edge=MathUtils.smoothstep(j.x,1.54,2.92);
     const rear=MathUtils.smoothstep(Math.cos(j.yaw-.68),.28,1);
     const clearance=MathUtils.lerp(.54*rear+.77*edge*(1-.65*rear),1.25,pillow);
+    const relaxed=full?MathUtils.smoothstep(Math.abs(Math.sin(j.yaw-.68)),.63,.96)
+      *j.drive*(1-pillow)*(1-j.arrival)*(.75+.25*pursuit):0;
     for(let i=0;i<lengths.length;i++){
       const u=i/lengths.length,{length,yaw,pitch}=lengths[i];
       const loose=MathUtils.smoothstep(j.cycle,-1.6+.37*u,.79+.64*u)*
         MathUtils.smoothstep(j.remaining,-1.6+.36*u,1.05+1.11*u);
-      const wave=.27*Math.sin(t*.28-3.3*u)+.65*j.trail;
+      const wave=(.27+.14*relaxed)*Math.sin(t*.28-3.3*u)+.65*j.trail;
       const turn=MathUtils.lerp(yaw,2.46+wave*u-.41*u*u,loose);
       const curl=-.26+1.09*MathUtils.smoothstep(u,.13,.65)+1.30*MathUtils.smoothstep(u,.56,.96)
         +.15*Math.sin(t*.24-3*u+.7)+clearance*(1-MathUtils.smoothstep(u,.27,.78))
-        -.48*pillow*MathUtils.smoothstep(u,.25,.58);
-      const angle=MathUtils.lerp(pitch,curl-.44*j.arrival*MathUtils.smoothstep(u,0,.52),h);
+        -.48*pillow*MathUtils.smoothstep(u,.25,.58)
+        -relaxed*(1.14*MathUtils.smoothstep(u,.14,.64)+.58*MathUtils.smoothstep(u,.56,.98));
+      // Unwrap along the cushion before lifting the tip past the flank.
+      // Carry the reverse wave back down on the last step.
+      const peel=full?MathUtils.smoothstep(j.cycle,-1.41+.61*u,.03+.48*u)
+        *MathUtils.smoothstep(j.remaining,-1.33+.49*u,.14+.57*u):h;
+      const angle=MathUtils.lerp(pitch,curl-.44*j.arrival*MathUtils.smoothstep(u,0,.52),peel);
       const r=length*Math.cos(angle),next=vec(r*Math.sin(turn),length*Math.sin(angle),r*Math.cos(turn)).add(p);
       // Preserve the local roll even when a folded segment opens by 180°.
       sweep.copy(rot(-angle,turn,0)).multiply(rot(-pitch,yaw,0).invert());
@@ -265,7 +205,7 @@ export function createPosture(model,bones,profile,skin){
     place('head',head,rot(.04*out,0,-.074*wind*side));
     motion.subVectors(head,rest.head).multiplyScalar(scale);
     const foot=rest.pawL.clone().add(vec(side*(.041*wind-.031*across),
-      .045*raised+.003*out,.022*out-.010*wind));
+      .045*raised+.003*out+.011*pulse(contactTime,.76,1.25,1.44),.022*out-.010*wind));
     const wrist=foot.clone().sub(bind.pawL.clone().applyQuaternion(rot(-.25*raised,-.18*side*across,0)));
     const elbow=rest.foreLowerL.clone().add(vec(side*(.018*wind-.014*across),.02*raised,.021*out));
     if(full){
@@ -273,19 +213,21 @@ export function createPosture(model,bones,profile,skin){
       const a=bind.foreLowerL.length(),b=bind.pasternL.length();
       limit(shoulder,wrist,.98*(a+b));
       flex(shoulder,elbow,wrist,a,b,1);
+      fore.follow(1,{shoulder,elbow,wrist});
       link('foreUpperL','foreLowerL',shoulder,elbow);
     }else limit(elbow,wrist,bind.pasternL.length()*1.15);
     link('foreLowerL','pasternL',elbow,wrist);
     link('pasternL','pawL',wrist,foot);
     place('pawL',foot,rot(.21*raised+.065*out,-.19*side*across,.12*side*wind));
   }
-  function apply(life,heading=0,play){
+  function apply(life,heading=0,play,attention=0){
     const {pose:s,weight:w,progress:t}=life;
     tongue.visible=false;
     motion.set(0,0,0);
+    shape.walk=shape.sit=shape.stand=shape.hips=shape.stretch=0;
     if(play?.route.active){walk(play.route,play.pursuit);return}
     if(!w){
-      tuck?.(0);
+      if(fore)fore.reset();
       if(play?.phase==='strike')bat(play);
       return;
     }
@@ -293,7 +235,10 @@ export function createPosture(model,bones,profile,skin){
     const step=s.stand*w,hips=s.hips*w,lick=s.lick*w,dab=s.dab*w,notice=s.notice*w,resting=s.rest*w;
     const watching=s.raise!==undefined,raise=(s.raise||0)*w,swat=(s.swat||0)*w;
     const brace=s.brace*w,arch=watching?0:s.arch*w;
-    tuck?.(sit+.79*step,.79*hips+.12*arch,raise+.78*wash);
+    shape.sit=sit;
+    shape.stand=step;
+    shape.hips=hips;
+    shape.stretch=arch;
     const lead=(s.left-s.right)*step,shift=(s.liftR-s.liftL)*w;
     const load=watching?MathUtils.smoothstep(t,4.23,4.99)*(1-MathUtils.smoothstep(t,6.17,6.84))*w:wash;
     const sway=.012*shift-.013*load+.0032*sit*Math.sin(t*2.13)+.0035*step*Math.sin(t*2.57);
@@ -304,28 +249,34 @@ export function createPosture(model,bones,profile,skin){
     offset.copy(travel).multiplyScalar(s.forward*w-moved);
     const stride=(arc(s.left)+arc(s.right))*step;
     const rearShift=(arc(s.backRight)-arc(s.backLeft))*w;
-    const rise=(full?.048:.057)*hips+.034*arch-.004*Math.abs(rearShift);
+    const rise=(full?.108:.057)*hips+(full?.096:.034)*arch-.004*Math.abs(rearShift);
     const pelvis=travel.clone().multiplyScalar((s.follow-s.forward)*w);
     pelvis.add(vec(.005*arch-.34*sway+.008*rearShift,0,-.008*arch));
-    if(full)place('root',at('root',0,rise,0).add(pelvis));
+    if(full){
+      pelvis.addScaledVector(across,-.033*hips);
+      place('root',at('root',0,rise,0).add(pelvis));
+    }
     const back=at('spine',(full?.005:0)*sit+.31*sway-.004*arch,
-      .65*rise+.022*arch+.020*sit+.025*step+.007*brace,-.004*sit);
+      .65*rise+.017*arch+.020*sit+.025*step+.007*brace,-.004*sit);
     back.addScaledVector(pelvis,.71);
     place('spine',back,spineAngle(.21*sit-.12*arch));
     // Shoulder blades move over the rib cage. Keep the neck between the
     // chest and the skull when the head dips to wash or follows a visitor.
-    const lean=.011*swat+.005*raise;
+    const curious=watching?0:w*(1-attention)*MathUtils.smoothstep(t,9.38,10.38)*(1-MathUtils.smoothstep(t,11.45,12.94));
+    const tip=curious*(heading||.58)*(.72+.28*Math.cos(3.03*t));
+    const lean=.011*swat+.005*raise+.005*curious;
     const bounce=-.007*stride+.0023*Math.sin(t*3.25)*(sit+step);
     const chest=at('chest',(full?.035:.006)*sit-(full?.012:0)*step+.010*stretch+sway,
-      .077*sit+.065*step+.016*brace-.006*stretch+bounce,-.013*sit+.008*stretch+.012*step+lean);
+      (full?.089:.077)*sit+(full?.094:.065)*step+.016*brace+(full?.012:-.006)*stretch+bounce,
+      -.013*sit+.012*stretch+.012*step+lean);
     const neck=at('neck',(full?.053:.007)*sit-(full?.008:0)*step+sway+.009*bow,
-      .109*sit+.070*step+.013*brace-.018*stretch-.009*bow+bounce,-.024*sit+.024*stretch+.009*bow+.006*step+lean);
+      (full?.119:.109)*sit+(full?.101:.070)*step+.013*brace-.003*stretch-.009*bow+bounce,-.024*sit+.024*stretch+.009*bow+.006*step+lean);
     // Work across the paw over successive strokes, from the outside toes
     // towards the wrist. The muzzle returns before the wrist unrolls.
     const brush=bow*(1-2*MathUtils.smoothstep(t,5.45,6.83));
-    const face=at('head',(full?.067:.012)*sit-(full?.006:0)*step+.017*bow+sway-.013*stretch+.003*dab+.003*brush,
-      (full?.123:.094)*sit+.068*step+.011*brace-.042*stretch-.020*bow-.007*lick+.002*dab+bounce-.014*resting,
-      (full?-.036:-.017)*sit+.022*bow+.045*stretch+.002*step+lean);
+    const face=at('head',(full?.067:.012)*sit-(full?.006:0)*step+.017*bow+sway-.013*stretch+.003*dab+.003*brush+.007*tip,
+      (full?.133:.094)*sit+(full?.098:.068)*step-.008*curious+.011*brace-(full?.014:.042)*stretch-.020*bow-.007*lick+.002*dab+bounce-.014*resting,
+      (full?-.036:-.017)*sit+.022*bow+.032*stretch+.002*step+lean+.012*curious);
     const neckLength=bind.neck.length(),headLength=bind.head.length();
     const active=MathUtils.smoothstep(brace+stretch+sit+step+resting,0,.22);
     limit(face,chest,(neckLength+headLength)*.973,active);
@@ -333,9 +284,9 @@ export function createPosture(model,bones,profile,skin){
     else neck.lerp(chest.clone().lerp(face,neckLength/(neckLength+headLength)),active);
     place('chest',chest,spineAngle(.14*sit+.043*stretch-.027*step));
     place('neck',neck,spineAngle(.17*sit-.10*stretch-.13*bow));
-    const view=rot(.19*stretch-.014*sit+.51*bow+.075*lick-.020*dab+.048*step-.052*notice+.105*resting,
+    const view=rot(.19*stretch-.014*sit+.51*bow+.075*lick-.020*dab+.048*step+.051*curious-.052*notice+.105*resting,
       -.062*sit+.20*bow+.076*brush+heading*(.16*step+.27*notice),
-      -.045*stretch-.084*bow-.045*dab+.021*sit+.024*lead-.070*notice*heading-.054*brush);
+      -.045*stretch-.084*bow-.045*dab+.021*sit+.024*lead-.070*notice*heading-.054*brush-.127*tip);
     place('head',face,view);
     model.localToWorld(motion.copy(face)).sub(model.localToWorld(origin.copy(rest.head)));
     // When interrupted she closes her mouth before putting her paw down.
@@ -352,13 +303,16 @@ export function createPosture(model,bones,profile,skin){
       const side=k===1?'L':'R',left=k===1;
       const upper='foreUpper'+side,lower='foreLower'+side,wrist='pastern'+side,paw='paw'+side;
       const progress=(left?s.left:s.right)*w,placed=(left?s.plantL:s.plantR)*w;
-      const lift=(left?s.liftL:s.liftR)*w,extend=watching?0:(left?s.extendL:s.extendR)*w;
+      const braced=full?(left?s.bracedL:s.bracedR)*w:0;
+      const rawLift=(left?s.liftL:s.liftR)*w,extend=watching?0:(left?s.extendL:s.extendR)*w;
       const foot=rest[paw].clone().addScaledVector(travel,progress-moved);
-      const seatX=full?(left?.081:.071):.006,seatZ=full?(left?-.044:-.018):-.037;
-      foot.add(vec(seatX*placed-.014*extend+.006*k*lift,.027*lift,seatZ*placed+.044*extend));
-      const elbow=at(lower,(left?.025:.071)*sit+sway-.012*stretch+(left?-.024:.022)*step,
-        (left?.075:.069)*sit+(left?.064:.051)*step+.012*lift,
-        (left?-.024:.003)*sit+.030*stretch+(left?.021:.034)*step);
+      const seatX=full?(left?.081:.071):.006,seatZ=full?(left?-.066:-.042):-.037;
+      const reachX=full?(left?.008:-.015):-.014,reachZ=full?(left?.098:.131):.044;
+      foot.add(vec(seatX*placed+reachX*extend+.006*k*rawLift,.027*rawLift,seatZ*placed+reachZ*extend));
+      foot.x+=(left?.011:.005)*braced;
+      foot.z-=(left?.047:.027)*braced;
+      const {lift,pawWash}=settlePaw(s,w,left,rest[paw],foot);
+      const elbow=vec();
       const heel=foot.clone().sub(bind[paw]).addScaledVector(up,.021*sit+.020*step+.008*lift);
       if(full&&left)heel.add(vec(-.016,.007,-.006).multiplyScalar(step));
       if(left&&raise){
@@ -368,72 +322,88 @@ export function createPosture(model,bones,profile,skin){
         target.lerp(vec(center.x-.33/scale,1.25/scale,center.z+1.14/scale),s.swat);
         foot.lerp(target,raise);
         heel.lerp(target.clone().add(vec(.013,-.025+.012*s.swat,-.034)),raise);
-        elbow.add(vec(.016,.003+.039*s.swat,.041+.046*s.swat).multiplyScalar(raise));
       }
-      if(left&&wash){
+      if(pawWash){
         // Keep the pad steady under the chin. The rolled wrist follows
         // through after the tongue has started to withdraw.
-        const target=face.clone().add(lip.clone().applyQuaternion(view))
-          .add(vec(.007-.006*dab-.005*brush,-.052+.009*lick,.011+.004*dab));
-        foot.lerp(target,wash);
-        heel.lerp(target.clone().add(vec(.021,-.023,-.022)),wash);
-        elbow.add(vec(.025,.004,-.008).multiplyScalar(wash));
+        // Use the breathing head transform for contact. An authored lip
+        // target alone can miss the paw on one stroke and sink into the next.
+        const target=full?model.worldToLocal(bones.head.localToWorld(lip.clone())):
+          face.clone().add(lip.clone().applyQuaternion(view));
+        target.add(vec(.007-.006*dab-.005*brush,-.052+.009*lick,.011+.004*dab));
+        foot.lerp(target,pawWash);
+        heel.lerp(target.clone().add(vec(.021,-.023,-.022)),pawWash);
       }
       if(full){
         const shoulder=at(upper,(left?.047:.066)*sit+(left?-.041:-.010)*step+sway,
-          .079*sit+.064*step+.015*brace-.003*stretch+bounce,
-          -.019*sit+.020*stretch+.038*step+.014*k*lead);
+          .092*sit+.093*step+.015*brace-.004*stretch+bounce,
+          -.006*sit+.013*stretch+.044*step+.014*k*lead);
         if(left)shoulder.add(vec(-.024*swat,.014*swat,.015*raise+.045*swat));
-        const arm=bind[lower].length(),forearm=bind[wrist].length();
-        limit(shoulder,heel,1.045*(arm+forearm));
-        const axis=bind[lower].clone().add(bind[wrist]).normalize();
-        const direction=heel.clone().sub(shoulder).normalize();
-        const guide=bind[lower].clone().applyQuaternion(alignment.setFromUnitVectors(axis,direction));
-        guide.lerp(vec(left?-.031:0,-.050,-.042),.85*step);
-        flex(shoulder,elbow,heel,arm,forearm,.86,guide);
-        elbow.y+=(left?.002:.004)*extend;
-        link(upper,lower,shoulder,elbow);
+        const arm=fore.pose(k,{shoulder,elbow,wrist:heel,foot,sit,step,stretch,extend,lift,raise,wash:pawWash,swat});
+        place(upper,shoulder,arm.upperRotation);
+        place(lower,elbow,arm.forearmRotation);
       }else{
         // The example rig has no upper-arm joint, so keep its cuff directly
         // beneath the bib and bend the white sock around the wrist.
         elbow.copy(at(lower,.007*sit+sway,.043*sit+.044*step,.012*stretch+.007*step));
-        if(left)elbow.lerp(foot.clone().add(vec(.007,-.063,-.062)),wash+.66*raise);
+        if(left)elbow.lerp(foot.clone().add(vec(.007,-.063,-.062)),pawWash+.66*raise);
         heel.lerp(foot,.64*(sit+step));
         limit(elbow,heel,bind[wrist].length()*1.26);
+        link(lower,wrist,elbow,heel);
       }
-      link(lower,wrist,elbow,heel);
       link(wrist,paw,heel,foot);
-      const curl=left?wash+.80*raise:0;
-      place(paw,foot,rot(-.42*curl-.21*lift+(left?.125*dab:0),.18*curl-(left?.27*swat:0),-.25*curl+k*.055*lift));
-      const thigh='hindUpper'+side,knee='hindLower'+side,ankle='hindPastern'+side,rearPaw='hindPaw'+side;
-      const rear=left?s.backLeft:s.backRight,high=arc(rear)*w;
-      const hind=rest[rearPaw].clone().addScaledVector(travel,rear*w-moved).addScaledVector(up,.024*high);
-      const bend=at(knee,(left?.004:0)*hips,.026*hips+.018*arch+.010*high,(left?-.007:.002)*hips).add(pelvis);
+      const curl=left?pawWash+.80*raise:0;
+      place(paw,foot,rot(-.42*curl-.21*lift+(left?.125*dab:0),.18*curl-(left?.27*swat:0)+(left?.21:.08)*braced,-.25*curl+k*.055*lift));
       if(full){
-        const hip=at(thigh,(left?-.005:-.006)*hips,rise,-.007*hips).add(pelvis);
-        const hock=rest[ankle].clone().addScaledVector(travel,rear*w-moved);
-        hock.add(vec((left?-.043:-.015)*hips,.021*hips+.019*arch+.017*high,(left?.011:0)*hips));
-        limit(hock,hind,bind[rearPaw].length()*1.035,active);
-        flex(hip,bend,hock,bind[knee].length(),bind[ankle].length(),.33*hips+.54*arch);
-        link(thigh,knee,hip,bend,.30*hips);
-        link(knee,ankle,bend,hock,.12*hips);
-        link(ankle,rearPaw,hock,hind,.32*hips);
+        // A loaded paw must not drift with the idle breathing clip.
+        model.localToWorld(local.copy(foot));
+        const lock=MathUtils.smoothstep(Math.max(sit,step,stretch,extend),0,.6);
+        bones[paw].position.lerp(bones[wrist].worldToLocal(local),lock);
+      }
+      const thigh='hindUpper'+side,knee='hindLower'+side,ankle='hindPastern'+side,rearPaw='hindPaw'+side;
+      const rear=left?s.backLeft:s.backRight;
+      const rearFoot=rest[rearPaw].clone().addScaledVector(travel,rear*w-moved);
+      const landing=full?landmark(-.081,left?.061:-.079,rest[rearPaw].y,0):null;
+      const hindPaw=settleHindPaw(s,t,w,left,rest[rearPaw],rearFoot,landing);
+      const {high,yaw}=hindPaw;
+      if(full){
+        const lift=hindPaw.lift;
+        const hip=at(thigh,0,rise,-.007*hips).add(pelvis);
+        hip.addScaledVector(across,(left?.012:-.015)*(hips+arch));
+        const leg=hind[side]({hip,toes:rearFoot,weight:hips+.84*arch,lift,phase:rear});
+        place(thigh,leg.hip,leg.thighRotation);
+        place(knee,leg.stifle,leg.shinRotation);
+        place(ankle,leg.hock,leg.pasternRotation);
       }else{
-        bend.lerp(hind.clone().add(vec(-.015*k,.06,-.059)),hips*.57);
+        const bend=at(knee,(left?.004:0)*hips,.026*hips+.018*arch+.010*high,(left?-.007:.002)*hips).add(pelvis);
+        bend.lerp(rearFoot.clone().add(vec(-.015*k,.06,-.059)),hips*.57);
         place(knee,bend);
       }
-      place(rearPaw,hind,rot(-.18*high,k*.12*high,0));
+      place(rearPaw,rearFoot,rot(-.18*high,yaw+k*.12*high,0));
     }
-    // The tail root follows the pelvis. The bend dies out toward the seat
-    // so a lifted rump never pulls the whole length clear of the cushion.
-    let p=at(tail[0],0,rise,0).add(pelvis);
+    // In a stretch the tail stays draped next to the feet. During a greeting
+    // the root rises first and the hook unfurls all the way out to the tip.
+    const height=rise+(full?.025*hips+.017*arch:0);
+    let p=at(tail[0],0,height,0).add(pelvis);
+    let restingHeight=p.y;
+    const edge=full?MathUtils.smoothstep(model.parent.parent.getWorldPosition(local).x,1.6,2.76):0;
     for(let i=0;i<lengths.length;i++){
       const u=(i+1)/lengths.length,{length,yaw}=lengths[i];
       const tip=MathUtils.smoothstep(u,.54,1);
-      const turn=yaw+.095*sit+(.19+.32*u)*step+.10*tip*Math.sin(2.55*t-4*u)*(sit+step+stretch);
+      const greet=full&&!watching?MathUtils.smoothstep(t,7.85+.65*u,9.23+1.02*u)
+        *(1-MathUtils.smoothstep(t,12.68+.58*u,14.49+.61*u))*w:0;
+      const wave=Math.sin(2.49*t-4.16*u);
+      const resting=yaw+.095*sit+(.19+.32*u)*step+.10*tip*wave*(sit+step+stretch);
+      const raised=1.95-.72*MathUtils.smoothstep(u,.05,.56)-2.73*MathUtils.smoothstep(u,.49,.97)
+        +(.09+.32*tip)*wave-.67*edge*(1-tip);
+      const turn=MathUtils.lerp(resting,raised,greet);
       const ripple=tip*(.006+.005*Math.sin(3.43*t-3*u))*(sit+step+stretch);
-      const target=rest[tail[i+1]].y+rise*(1-MathUtils.smoothstep(u,0,.73))+.009*hips*Math.sin(u*Math.PI)*(1-u)**2+ripple-.003*hips*tip;
-      const dy=MathUtils.clamp(target-p.y,-.89*length,.89*length);
+      const target=rest[tail[i+1]].y+height*(1-MathUtils.smoothstep(u,0,.73))+ripple;
+      const pitch=-.43+1.75*MathUtils.smoothstep(u,.24,.78)-.96*MathUtils.smoothstep(u,.79,1)
+        +.07*wave+.27*tip*Math.sin(3.51*t-5*u);
+      const baseStep=MathUtils.clamp(target-restingHeight,-.89*length,.89*length);
+      restingHeight+=baseStep;
+      const dy=MathUtils.lerp(baseStep,length*Math.sin(pitch),greet);
       const r=Math.sqrt(length*length-dy*dy);
       const next=vec(r*Math.sin(turn),dy,r*Math.cos(turn)).add(p);
       // The idle clip also curls the tip. Leave room for touch without
@@ -469,5 +439,5 @@ export function createPosture(model,bones,profile,skin){
     const radius=squared>band?Math.sqrt(squared):Math.sqrt(band)*f*f*(2-f);
     joint.lerp(center.add(pole.setLength(radius)),weight);
   }
-  return {apply,motion};
+  return {apply,motion,deform};
 }

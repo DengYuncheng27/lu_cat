@@ -38,6 +38,18 @@ function fibres(base,mobile){
   g.setAttribute('position',new InstancedBufferAttribute(roots,3));
   g.setAttribute('midpoint',new InstancedBufferAttribute(mids,3));
   g.setAttribute('endpoint',new InstancedBufferAttribute(tips,3));
+  // A guide has four vertices. Its first two store the signed rest and
+  // raised offsets in quarter millimetres, centred on byte value 128.
+  const shapes=source._coat_shape;
+  if(shapes){
+    for(const [channel,key] of ['restOffset','liftOffset'].entries()){
+      const offsets=new Float32Array(guides*3);
+      for(let i=0;i<guides;i++){
+        for(let j=0;j<3;j++)offsets[3*i+j]=(shapes.getComponent(i*4+channel,j)-128)*.00025;
+      }
+      g.setAttribute(key,new InstancedBufferAttribute(offsets,3));
+    }
+  }
   for(const key of ['normal','color','skinIndex','skinWeight']){
     const attr=source[key],size=attr.itemSize;
     const arr=new attr.array.constructor(size*guides);
@@ -167,6 +179,8 @@ export function fitFurTouch(model,mobile,light){
   const fur=model.getObjectByName('Mikan_Groom');
   if(!fur)return null;
   const base=fur.geometry;
+  const ruff=model.getObjectByName('Ruff');
+  const coatPose={value:new Vector2()};
   fur.geometry=fibres(base,mobile);
   base.dispose();
   const contact={value:new Vector4()},direction={value:new Vector3()};
@@ -240,6 +254,12 @@ export function fitFurTouch(model,mobile,light){
         chinLow:chin.uniform,mittenLeft:left.uniform,mittenRight:right.uniform});
       shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\n'+contactShader+(isFur?clusterShader:''));
       if(isFur){
+        if(fur.geometry.hasAttribute('restOffset')){
+          shader.uniforms.coatPose=coatPose;
+          shader.vertexShader='uniform vec2 coatPose;\nattribute vec3 restOffset, liftOffset;\n'+shader.vertexShader;
+          shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\ntransformed+=coatPose.x*restOffset+coatPose.y*liftOffset;');
+        }
         shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',liftHair+(mobile?'width*=2.1;':''))
           .replace('#include <skinning_vertex>','#include <skinning_vertex>\ntransformed+=width*strand.z*(1.-.77*t)*broad;');
         shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
@@ -320,6 +340,10 @@ export function fitFurTouch(model,mobile,light){
   }
   return {touch,placeHand,release(){strength=0},update(dt){
     chin.follow();left.follow();right.follow();
+    if(ruff?.morphTargetInfluences){
+      const {Resting,Lifted}=ruff.morphTargetDictionary,w=ruff.morphTargetInfluences;
+      coatPose.value.set(w[Resting]||0,w[Lifted]||0);
+    }
     contact.value.w=MathUtils.damp(contact.value.w,strength,strength?17:6,dt);
     oldTouch.value.w*=Math.exp(-4.55*dt);
     trailingTouch.value.w*=Math.exp(-4.1*dt);

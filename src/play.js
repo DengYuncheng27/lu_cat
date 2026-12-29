@@ -46,7 +46,7 @@ export function createPlay(paw,quiet=false){
     const distance=Math.hypot(ball.x-x,ball.z-z);
     roll={from:{...ball},x,z,time:0,bounce,duration:.48+pace*distance};
   }
-  // A passing cat only disturbs the yarn if a paw actually brushes it.
+  // A paw or the tail can disturb the yarn between deliberate strikes.
   function nudge(point){
     if(roll||quiet||state.chasing||ball.z>1.45)return;
     const dx=ball.x-point.x;

@@ -4,6 +4,7 @@ import {createJourney} from '../src/journey.js';
 
 function checkSteps(j,target,dt,stopAt=Infinity){
   const s=j.state,sign=Math.sign(target-s.x),planted={},steps=new Set();
+  const maxSpeed=Math.abs(target-s.x)>3.2?1.85:1.6;
   let stopped=false;
   assert.equal(j.start(target),true);
   assert.equal(j.start(-target),false);
@@ -18,7 +19,7 @@ function checkSteps(j,target,dt,stopAt=Infinity){
     const {x,yaw}=s;
     j.update(dt);
     assert.ok((s.x-x)*sign>=-1e-9);
-    assert.ok(Math.abs(s.x-x)<=dt*1.6);
+    assert.ok(Math.abs(s.x-x)<=dt*maxSpeed);
     assert.ok(Math.abs(s.yaw-yaw)<=dt*3.1);
     assert.ok(s.lift>=0&&s.lift<=1);
     if(s.x!==x)assert.equal(s.lift,1);
@@ -54,6 +55,32 @@ test('steps plant in world space through pivots, travel and settling',()=>{
   j.jumpTo(.19,.36);
   checkSteps(j,2.26,1/60);
   assert.equal(j.state.z,0);
+});
+
+test('long straight strides bring each hind paw near the print its forepaw just left',()=>{
+  for(const sign of [-1,1]){
+    const j=createJourney(),s=j.state;
+    j.jumpTo(-2.85*sign);
+    j.start(2.85*sign);
+    const planted={},swinging={},touches=new Set();
+    while(s.active){
+      j.update(1/180);
+      for(const side of ['L','R']){
+        const fore=s.feet['paw'+side],hind=s.feet['hindPaw'+side];
+        if(fore.height===0)planted[side]=s.time;
+        const landed=swinging[side]&&hind.height===0;
+        swinging[side]=hind.height>0;
+        if(!landed||Math.abs(s.x)>.7)continue;
+        // At full scale the paw centres are about 1.10 seat units apart.
+        const advance=sign*(hind.to.x-fore.from.x);
+        const delay=s.time-planted[side];
+        assert.ok(advance>.95&&advance<1.15);
+        assert.ok(delay>.10&&delay<.15);
+        touches.add(side);
+      }
+    }
+    assert.equal(touches.size,2);
+  }
 });
 
 test('the turn carries the body forward and the head leads the shoulders',()=>{

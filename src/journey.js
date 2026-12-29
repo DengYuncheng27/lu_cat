@@ -3,6 +3,7 @@
 // feet planted while the other legs swing.
 const phases={hindPawR:0,pawR:.22,hindPawL:.5,pawL:.72};
 const swing=.397;
+const restPeriod=.6;
 const clamp=x=>Math.max(0,Math.min(1,x));
 const smooth=x=>clamp(x)**2*(3-2*clamp(x));
 const destination=x=>Math.max(-2.85,Math.min(2.85,x));
@@ -19,12 +20,17 @@ function cruise(x,duration,ramp=.44){
 export function createJourney(){
   const feet=Object.fromEntries(Object.keys(phases).map(name=>[name,{}]));
   const state={active:false,x:0,z:0,yaw:0,lift:0,time:0,feet};
-  const period=.6;
+  let period=restPeriod,long=0;
   let startX=0,startZ=0,delta=0,angle=0,turn=0,coast=0,depth=0,cycles=0,routeEnd=0,brake=null;
+  // Keep the rise and the fold on the same clock even when taking a
+  // longer, slower stride in the middle of the seat.
+  const duration=()=>cycles*period+3.46*restPeriod;
   function route(q){
     // Let the first step carry her into the bend. A short move is mostly a
     // side step. A long one has a straight middle and two slower curved ends.
-    const progress=cruise(q,routeEnd,turn+.16);
+    const base=cruise(q,routeEnd,turn+.16);
+    const middle=smooth(.5+(q-routeEnd*.5+(delta>0?.4:0))/3.2);
+    const progress=base+.15*long*(middle-base);
     const yaw=angle*(cruise(q,turn)-cruise(q-routeEnd+coast,coast));
     return {x:startX+delta*progress,z:(startZ+depth*4*progress)*(1-progress),yaw};
   }
@@ -37,12 +43,15 @@ export function createJourney(){
     p.yaw*=1-smooth((q-brake)/(cycles-brake));
     return p;
   }
-  function footprint(q){
+  function footprint(q,rear){
     const p=path(q);
     // The inner legs would step on each other if they kept the straight
     // stride's length and width while the body was pivoting.
     const arc=Math.max(Math.abs(path(q-.32).yaw-p.yaw),Math.abs(path(q+.32).yaw-p.yaw));
     p.pivot=Math.min(1.35,arc/.39);
+    // On a straight pass the hind paw lands near the print the forepaw
+    // just left. Fade that extra reach out at each turn, before planting.
+    if(rear)p.x+=Math.sign(delta)*.08*long*smooth(1-3*p.pivot)*smooth(p.yaw/angle);
     // Keep the outside paw close under the shoulder on the first turn.
     p.opening=q>0&&q<.5&&p.yaw>0;
     return p;
@@ -56,16 +65,18 @@ export function createJourney(){
     // The folded spine already points 39° to the left. Keep the chest
     // open to the front of the seat, where the toy and the visitor are.
     const distance=Math.abs(delta),stride=smooth(distance/3.2);
+    long=smooth((distance-3.2)/1.25);
+    period=restPeriod+.08*long;
     state.right=delta>0;
-    angle=delta>0?.54+1.42*stride:-.28-.55*stride;
+    angle=delta>0?.54+1.42*stride+.24*long:-.28-.55*stride-.06*long;
     turn=.53+Math.abs(angle)/1.48;
     depth=Math.min(.21-.38*startZ,distance*.12);
     brake=null;
-    routeEnd=cycles=Math.ceil(Math.max(2*turn,distance/.92+turn+.16));
+    routeEnd=cycles=Math.ceil(Math.max(2*turn,distance/(.92+.08*long)+turn+.16));
     // The nose rests left of the hips. On a rightward pass, start turning
     // the shoulders back early so the hindquarters can catch up at the end.
     coast=Math.min(cycles-turn,turn+(delta>0?.96:.24));
-    state.duration=(cycles+3.46)*period;
+    state.duration=duration();
     state.time=0;state.active=true;
     update(0);
     return true;
@@ -78,13 +89,15 @@ export function createJourney(){
     const end=Math.max(0,Math.ceil(cut+.36+Math.abs(route(cut+.37).yaw)/1.48));
     if(end>=routeEnd)return false;
     brake=cut;cycles=end;
-    state.duration=(cycles+3.46)*period;
+    state.duration=duration();
     return true;
   }
   function update(dt){
     if(!state.active)return state;
     state.time+=dt;
-    const q=state.time/period-1.8;
+    const elapsed=state.time-1.8*restPeriod;
+    const moving=Math.max(0,Math.min(elapsed,cycles*period));
+    const q=moving/period+(elapsed-moving)/restPeriod;
     const pose=path(q);
     state.x=pose.x;
     state.z=pose.z;
@@ -109,8 +122,9 @@ export function createJourney(){
       const leg=feet[name],beat=q+.5-phase,i=Math.floor(beat);
       // The paws lift a little faster than they settle. Leave a long
       // outside step in the air slightly longer than a small inside step.
-      const before=footprint(i-.5+phase-(1-swing)/2);
-      const after=footprint(i+.5+phase-(1-swing)/2);
+      const rear=name.startsWith('hind');
+      const before=footprint(i-.5+phase-(1-swing)/2,rear);
+      const after=footprint(i+.5+phase-(1-swing)/2,rear);
       const outside=(name.endsWith('R')?1:-1)*(after.yaw-before.yaw);
       const t=clamp((beat-i)/(swing+.024*Math.tanh(outside)));
       // Anchor contacts at the world position halfway through each stance.

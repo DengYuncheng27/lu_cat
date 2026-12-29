@@ -100,9 +100,9 @@ export function installEyes(model,{dusk,firefly}){
   }
   let x=0,y=0,soft=.067,size=.435,since=-10,next=2.25,slow=false;
   let glanceX=0,glanceY=0,glanceAt=1.72;
-  function update(dt,t,{gazeX,gazeY,attention,relax,lean,nap,side,alert,quiet,look}){
+  function update(dt,t,{gazeX,gazeY,attention,relax,lean,nap,side,alert,quiet,look,moving}){
     if(t>next){
-      slow=Math.random()<.39||relax>.38;
+      slow=!moving&&(Math.random()<.39||relax>.38);
       since=t;next=t+3.1+Math.random()*4.5;
     }
     const age=t-since,shut=slow?.28:.11,hold=slow?.18:.057,open=slow?.51:.185;

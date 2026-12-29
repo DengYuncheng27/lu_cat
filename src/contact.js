@@ -17,10 +17,12 @@ export function cushionShadow(scene,renderer,rig,mobile=false){
     vertexShader:`
       #include <common>
       #include <skinning_pars_vertex>
+      #include <morphtarget_pars_vertex>
       varying float distanceFromSeat;
       void main(){
         #include <skinbase_vertex>
         #include <begin_vertex>
+        #include <morphtarget_vertex>
         #include <skinning_vertex>
         vec4 world=modelMatrix*vec4(transformed,1.);
         distanceFromSeat=max(world.y-.007,0.);
