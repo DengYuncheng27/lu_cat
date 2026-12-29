@@ -90,6 +90,68 @@ test('a visit runs once, keeps one forepaw down, then restores ordinary play',()
   }
 });
 
+test('each stretched paw stays out until its own lift and does not slide back',()=>{
+  const first=sampleVisit(1.8);
+  assert.ok(first.extendL>first.extendR);
+  for(let i=100;i<=255;i++){
+    const p=sampleVisit(i/100);
+    for(const side of ['L','R']){
+      const extension=p['extend'+side];
+      if(extension>0&&extension<1)assert.ok(p['lift'+side]>0);
+    }
+  }
+  assert.ok(sampleVisit(1.4).brace>.9);
+  assert.ok(sampleVisit(2.6).arch>.9);
+  for(const t of [2.6,2.9,3.15]){
+    const p=sampleVisit(t);
+    assert.equal(p.extendL,1);
+    assert.equal(p.extendR,1);
+  }
+  const between=sampleVisit(3.8);
+  assert.equal(between.plantL,1);
+  assert.equal(between.extendR,1);
+  assert.equal(between.liftL+between.liftR,0);
+  for(let i=0;i<=380;i++){
+    const p=sampleVisit(2.6+i/200);
+    for(const side of ['L','R']){
+      const plant=p['plant'+side];
+      assert.equal(p['extend'+side]+plant,1);
+      if(plant>0&&plant<1)assert.ok(p['lift'+side]>0);
+    }
+  }
+});
+
+test('grooming leads with the chin, then the tongue, then the wrist',()=>{
+  const chin=sampleVisit(5.47),lick=sampleVisit(5.55),roll=sampleVisit(5.68);
+  assert.ok(chin.lick>chin.tongue&&chin.tongue>chin.dab);
+  assert.ok(lick.tongue>.95&&lick.dab<.4);
+  assert.ok(roll.dab>.95&&roll.tongue<.6);
+});
+
+test('the hips follow the chest up and fold first without retracing the greeting',()=>{
+  const up=sampleVisit(8.28),down=sampleVisit(14.3);
+  assert.ok(up.stand>up.hips&&up.hips>0);
+  assert.ok(down.stand>down.hips&&down.hips>0);
+  assert.equal(sampleVisit(14.7).hips,0);
+  const channels=['sit','stand','hips','stretch','arch','brace','bow','wash','rest'];
+  const travel=['forward','follow','left','right','backLeft','backRight'];
+  const midStep=x=>x>0&&x<1;
+  let prev=sampleVisit(0);
+  for(let i=1;i<=1570;i++){
+    const p=sampleVisit(i/100);
+    assert.ok(!midStep(p.backLeft)||!midStep(p.backRight));
+    for(const key of channels)assert.ok(Math.abs(p[key]-prev[key])<.03,key+' changed too quickly');
+    for(const key of travel){
+      assert.ok(p[key]>=prev[key],key+' reversed');
+      if(i>=980)assert.equal(p[key],1);
+    }
+    if(i>=980)assert.equal(p.liftL+p.liftR,0);
+    if(i>=815&&i<=955)assert.ok(p.follow<=p.forward);
+    prev=p;
+  }
+  for(const key of channels)assert.equal(prev[key],0);
+});
+
 test('sleep interrupts any visit smoothly, without replaying an old greeting',()=>{
   for(const t of [1.9,4,5.6,8.4,9.55,11.7,14.8]){
     const cat=createCompanion();

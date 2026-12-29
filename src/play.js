@@ -24,12 +24,35 @@ export function watchWindow(t,weight=1,out={}){
 export function createPlay(paw,quiet=false){
   const journey=createJourney(),route=journey.state;
   const ball={x:1.36,z:.79,height:0};
-  const state={phase:'rest',ball,route,destination:0,chasing:false,watching:false,lookout:null,direction:1,age:0,marker:0};
+  const state={phase:'rest',ball,route,destination:0,chasing:false,watching:false,lookout:null,
+    direction:1,age:0,marker:0,pursuit:0,swipe:1};
   let roll=null,queued=null,fade=null;
-  function sendBall(x,z,bounce){
+  // Transfer the greeting's short step into the room. Once her paws have
+  // landed, folding her elbows or going back to sleep leaves them in place.
+  function approach(life,scale){
+    if(!life.weight||(!life.pose.stand&&!life.pose.forward)||route.active){life.step=null;return}
+    if(!life.step){
+      const target=Math.max(-2.85,Math.min(2.85,route.x+.048+.20*life.heading));
+      life.step={fromX:route.x,fromZ:route.z,x:(target-route.x)/scale,
+        z:Math.min(.077,(.4-route.z)/scale)};
+    }
+    const step=life.step;
+    // Interrupting a visit freezes the clock and fades just the local pose.
+    step.progress=life.pose.forward;
+    journey.jumpTo(step.fromX+step.x*scale*step.progress,step.fromZ+step.z*scale*step.progress);
+  }
+  function sendBall(x,z,bounce,pace=.27){
     if(quiet){Object.assign(ball,{x,z,height:0});return}
     const distance=Math.hypot(ball.x-x,ball.z-z);
-    roll={from:{...ball},x,z,time:0,bounce,duration:.48+.27*distance};
+    roll={from:{...ball},x,z,time:0,bounce,duration:.48+pace*distance};
+  }
+  // A passing cat only disturbs the yarn if a paw actually brushes it.
+  function nudge(point){
+    if(roll||quiet||state.chasing||ball.z>1.45)return;
+    const dx=ball.x-point.x;
+    if(Math.hypot(dx,point.y-ballRadius,point.z-ball.z)>.36)return;
+    const x=Math.max(-3.8,Math.min(3.8,ball.x+.58*dx+.13*state.direction));
+    sendBall(x,Math.min(1.50,ball.z+.59),.014);
   }
   function rollStep(dt){
     if(!roll)return;
@@ -37,7 +60,7 @@ export function createPlay(paw,quiet=false){
     const t=clamp(roll.time/roll.duration),{from,x,z,bounce}=roll;
     const f=t*(2-t);
     ball.x=from.x+f*(x-from.x);
-    ball.z=from.z+f*(z-from.z)+.17*Math.sin(f*Math.PI);
+    ball.z=from.z+f*(z-from.z)+Math.min(.13,Math.abs(x-from.x)*.08)*Math.sin(f*Math.PI);
     const hop=t<.29?t/.29:clamp((t-.29)/.19);
     ball.height=from.height*(1-f)+4*hop*(1-hop)*bounce*(t<.29?1:.29);
     if(t>=1){Object.assign(ball,{x,z,height:0});roll=null}
@@ -52,11 +75,9 @@ export function createPlay(paw,quiet=false){
     state.destination=x;
     state.direction=x>route.x?1:-1;
     if(chasing){
-      sendBall(x+paw.x+.056*state.direction,paw.z+.43,.26);
+      sendBall(x+paw.x+.056*state.direction,paw.z+.43,.044,.51);
     }else{
       state.marker=quiet?0:1;
-      if(ball.x>Math.min(route.x,x)-1.37&&ball.x<Math.max(route.x,x)+1.37)
-        sendBall(x>0?-2.08:1.86,1.16,.1);
     }
   }
   function request(x,chasing=false,window=false){
@@ -68,14 +89,14 @@ export function createPlay(paw,quiet=false){
     const next={x,chasing,window};
     if(route.active){
       queued=next;journey.stop();transition('stop');state.marker=0;
-    }else if(state.phase==='watch'){
+    }else if(state.phase==='watch'||state.phase==='strike'){
       queued=next;fade??=1;
     }else begin(next);
     return true;
   }
   function cancel(){
     queued=null;
-    if(state.phase==='watch'){fade??=1;return}
+    if(state.phase==='watch'||state.phase==='strike'){fade??=1;return}
     state.marker=0;state.chasing=state.watching=false;
     journey.stop();
     transition(route.active?'stop':'rest');
@@ -83,7 +104,9 @@ export function createPlay(paw,quiet=false){
   function update(dt,ready=true){
     rollStep(dt);
     state.age+=dt;
-    if(state.phase==='ready'&&ready){
+    const tracking=state.chasing&&state.phase!=='stop'?1:0;
+    state.pursuit+=(tracking-state.pursuit)*(1-Math.exp(-dt*9));
+    if(state.phase==='ready'&&ready&&(!state.chasing||quiet||state.age>=.22)){
       if(state.watching)transition('watch');
       else if(quiet){journey.jumpTo(state.destination);transition('rest')}
       else if(journey.start(state.destination))transition('walk');
@@ -95,6 +118,7 @@ export function createPlay(paw,quiet=false){
       state.marker=Math.min(state.marker,smooth((distance-.45)/.73));
       if(!route.active){
         const strike=state.phase==='walk'&&state.chasing;
+        state.swipe=1;
         transition(strike?'strike':'rest');
         if(queued)begin(queued);
       }
@@ -107,13 +131,20 @@ export function createPlay(paw,quiet=false){
         if(queued)begin(queued);else transition('rest');
       }
     }else if(state.phase==='strike'){
-      if(state.age>=contactTime&&state.age-dt<contactTime)
-        sendBall(-state.direction*1.62,1.08,.16);
-      if(state.age>2.35)transition('rest');
+      if(fade!==null)fade=Math.max(0,fade-dt/.44);
+      state.swipe=smooth(fade??1);
+      if(fade===null&&state.age>=contactTime&&state.age-dt<contactTime){
+        sendBall(-state.direction*1.62,1.08,.071);
+        rollStep(state.age-contactTime);
+      }
+      if(state.age>2.35||fade===0){
+        fade=null;transition('rest');
+        if(queued)begin(queued);
+      }
     }
     if(state.phase==='rest'){state.chasing=false;state.marker=0}
     return state;
   }
-  return {state,goTo:x=>request(x),chase:()=>request(route.x>.42?-2.14:Math.min(2.26,1.87-paw.x),true),
+  return {state,approach,nudge,goTo:x=>request(x),chase:()=>request(route.x>.42?-2.14:Math.min(2.26,1.87-paw.x),true),
     watch:()=>request(route.x,false,true),cancel,update};
 }

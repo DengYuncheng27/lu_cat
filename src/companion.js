@@ -15,32 +15,43 @@ const end=stages.at(-1)[0];
 // Distinct envelopes let the shoulders start to rise while the paws are still
 // stretched forward. A paw must be down before the other one can step.
 export function sampleVisit(t,out={}){
-  out.stretch=pulse(t,1.26,2.35,2.76,3.92);
-  out.sit=pulse(t,3.09,4.62,7.78,8.98);
-  const plantL=ramp(t,3.16,3.83),plantR=ramp(t,3.84,4.55);
-  out.wash=pulse(t,4.7,5.48,7.04,7.76);
-  out.bow=pulse(t,4.89,5.52,7.07,7.65);
-  out.lick=0;out.tongue=0;
-  for(const start of [5.37,5.94,6.59]){
+  // Unload one wrist, reach, then put weight on it to free the other.
+  out.brace=pulse(t,.74,1.3,1.56,2.19);
+  out.stretch=pulse(t,1.35,2.55,2.71,3.64);
+  out.arch=pulse(t,1.68,2.56,2.74,3.63);
+  out.sit=pulse(t,3.15,4.62,7.78,8.91);
+  const reachL=ramp(t,1.05,1.66),reachR=ramp(t,1.73,2.36);
+  const plantL=ramp(t,3.16,3.77),plantR=ramp(t,3.82,4.43);
+  out.extendL=reachL*(1-plantL);
+  out.extendR=reachR*(1-plantR);
+  out.wash=pulse(t,4.72,5.37,7.04,7.65);
+  out.bow=pulse(t,4.94,5.48,6.98,7.49);
+  // The chin leads each stroke. The tongue follows and the wrist rolls last.
+  out.lick=out.tongue=out.dab=0;
+  for(const start of [5.35,5.92,6.57]){
     const a=t-start;
-    out.lick+=pulse(a,0,.16,.23,.49);
-    out.tongue+=pulse(a,.064,.195,.24,.405);
+    out.lick+=pulse(a,0,.15,.19,.46);
+    out.tongue+=pulse(a,.073,.197,.239,.397);
+    out.dab+=pulse(a,.153,.297,.346,.536);
   }
-  out.stand=pulse(t,7.78,8.98,13.35,15.36);
-  out.notice=pulse(t,7.11,7.86,8.40,9.49);
-  out.forward=ramp(t,8.05,9.95)*(1-ramp(t,13.47,15.48));
-  const walkL=ramp(t,8.17,8.89),walkR=ramp(t,8.95,9.72);
-  out.plantL=plantL*(1-walkL);
-  out.plantR=plantR*(1-walkR);
-  out.left=walkL*(1-ramp(t,14.5,15.21));
-  out.right=walkR*(1-ramp(t,13.65,14.37));
-  out.liftL=arc(plantL)+arc(out.left);
-  out.liftR=arc(plantR)+arc(out.right);
-  out.backRight=ramp(t,7.89,8.48)*(1-ramp(t,14.81,15.53));
-  out.backLeft=ramp(t,8.64,9.29)*(1-ramp(t,13.99,14.65));
-  out.rest=pulse(t,13.58,14.57,14.79,15.64);
+  out.stand=pulse(t,7.78,8.91,13.66,15.34);
+  out.hips=pulse(t,8.03,8.95,13.32,14.58);
+  out.notice=pulse(t,7.16,7.88,8.26,9.44);
+  // Each hind paw moves just ahead of the forepaw on its own side. The
+  // shoulders lead the pelvis between steps. Keep all four new footholds.
+  out.backRight=ramp(t,7.9,8.41);
+  out.right=ramp(t,8.13,8.76);
+  out.backLeft=ramp(t,8.65,9.23);
+  out.left=ramp(t,8.88,9.58);
+  out.forward=.45*ramp(t,8.02,8.96)+.55*ramp(t,8.62,9.8);
+  out.follow=.45*ramp(t,8.21,9.09)+.55*ramp(t,8.82,9.8);
+  out.plantL=plantL*(1-out.left);
+  out.plantR=plantR*(1-out.right);
+  out.liftL=.64*arc(reachL)+arc(plantL)+arc(out.left);
+  out.liftR=.61*arc(reachR)+arc(plantR)+arc(out.right);
+  out.rest=pulse(t,13.65,14.94,15.03,15.64);
   out.focus=1-ramp(t,14.95,15.69);
-  out.soft=pulse(t,1.48,2.22,2.91,3.77)*.76+out.bow*.41+out.lick*.58+out.rest*.69;
+  out.soft=out.stretch*.75+out.bow*.41+out.lick*.58+out.rest*.69;
   return out;
 }
 

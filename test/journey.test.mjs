@@ -30,7 +30,7 @@ function checkSteps(j,target,dt,stopAt=Infinity){
         continue;
       }
       const anchor=foot.blend===1?foot.to:foot.from;
-      const position=[anchor.x,anchor.yaw,anchor.pivot,foot.gather];
+      const position=[anchor.x,anchor.z,anchor.yaw,anchor.pivot,anchor.opening,foot.gather];
       if(planted[name])assert.deepEqual(position,planted[name]);
       planted[name]=position;
     }
@@ -51,6 +51,23 @@ function checkSteps(j,target,dt,stopAt=Infinity){
 test('steps plant in world space through pivots, travel and settling',()=>{
   const j=createJourney();
   for(const x of [.7,0,-2.85,2.85,-2.85])checkSteps(j,x,1/60);
+  j.jumpTo(.19,.36);
+  checkSteps(j,2.26,1/60);
+  assert.equal(j.state.z,0);
+});
+
+test('the turn carries the body forward and the head leads the shoulders',()=>{
+  for(const x of [2.26,-2.14]){
+    const j=createJourney(),s=j.state;
+    j.start(x);
+    while(s.cycle<-.2)j.update(1/60);
+    const face=s.yaw+s.glance-.68*s.lift;
+    assert.ok(x*face>0&&s.yaw===0);
+    while(s.cycle<.7)j.update(1/60);
+    assert.ok(x*s.x>0&&s.z>0&&x*s.yaw>0);
+    assert.ok(x*s.steer>0&&x*s.trail<0);
+    assert.ok(Math.abs(s.yaw)<1.6);
+  }
 });
 
 test('calling a halt preserves contacts and decelerates before lying down',()=>{
@@ -59,6 +76,14 @@ test('calling a halt preserves contacts and decelerates before lying down',()=>{
     j.jumpTo(-2.85);
     checkSteps(j,2.85,1/30,at);
   }
+});
+
+test('stopping before the first step does not pull her away from the hand',()=>{
+  const j=createJourney();
+  j.jumpTo(.18,.36);
+  checkSteps(j,2.26,1/60,.26);
+  assert.equal(j.state.x,.18);
+  assert.equal(j.state.z,.36);
 });
 
 test('an immediate move clears the walk and stays inside the window seat',()=>{

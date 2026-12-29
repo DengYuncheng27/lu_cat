@@ -164,7 +164,7 @@ export function createVisitor(scene){
   visitor.add(insect.body,light.trail);
   scene.add(visitor);
   const velocity=V(),previous=V();
-  function update(t,night,x){
+  function update(t,night,x,z=0){
     visitor.visible=t>=0&&t<10;
     if(!visitor.visible)return;
     const dusk=T.MathUtils.smoothstep(night,0,1);
@@ -172,6 +172,7 @@ export function createVisitor(scene){
     flight(velocity,t+.01,x).sub(flight(previous,t-.01,x)).multiplyScalar(50);
     insect.animate(t,dusk,velocity);
     light.animate(t,x,dusk,velocity.length(),position);
+    position.z+=z;
   }
   return {position,update};
 }

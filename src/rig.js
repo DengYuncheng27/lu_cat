@@ -1,10 +1,10 @@
 import * as T from 'three';
-import {attention} from './attention.js';
+import {attention,followBall} from './attention.js';
 import {createCaress} from './caress.js';
 import {installEyes} from './eyes.js';
 import {fitFurTouch} from './fur-touch.js';
 import {contactRay} from './hand-surface.js';
-import {contactTime} from './play.js';
+import {createRestMotion} from './rest-motion.js';
 import {createCompanion} from './companion.js';
 import {createPosture} from './posture.js';
 
@@ -162,6 +162,8 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
   const caress=createCaress(model,bones,profile,onReaction,quiet);
   const eyes=installEyes(model,light.uniforms);
   const watch=attention(model,quiet,posture.motion);
+  const trackBall=followBall(bones);
+  const restMotion=createRestMotion(bones);
   const fur=fitFurTouch(model,mobile,light.uniforms);
   const headOrigin=bones.head.getWorldPosition(new T.Vector3()),up=new T.Vector3(0,1,0);
   const whiskers=['L','R'].map(side=>model.getObjectByName('Whiskers'+side));
@@ -202,6 +204,7 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
       const side=part.endsWith('L')?1:part.endsWith('R')?-1:hit.local[0]>-.22?1:-1;
       if(life.touch(s,side))awakened();
       else if(state.touches!==before)onReaction(state.touches===1?'耳朵动了动，眼睛还闭着':'再轻轻摸一下，她快醒了','action');
+      if(state.touches!==before)lastTouch=time;
       return;
     }
     if(s.gesture!=='hover')life.interest();
@@ -270,11 +273,8 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
   }
   function turn(b,x,y,z){b.quaternion.multiply(q.setFromEuler(eu.set(x,y,z,'XYZ')))}
   function pulse(x,a,b,c,d){return smooth((x-a)/(b-a))*(1-smooth((x-c)/(d-c)))}
-  let lookPan=0,lookTilt=0;
-  function update(dt,play,visitor){
-    const route=play?.route,busy=play&&play.phase!=='rest';
-    const strike=play?.phase==='strike',swing=strike?play.age:0;
-    dirty=true;
+  let lookPan=0,lookTilt=0,listenSide=0;
+  function advance(dt){
     time+=dt;
     const oldPhase=state.phase;
     life.update(dt);
@@ -283,6 +283,11 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
       if(message)onReaction(message,'action');
       if(!state.attentive)caress.observe(null);
     }
+  }
+  function update(dt,play,visitor){
+    const route=play?.route,busy=play&&play.phase!=='rest';
+    const strike=play?.phase==='strike',swing=strike?play.age:0;
+    dirty=true;
     // The mixer skips writes on flat sections of an animation curve. Give
     // it its own last sample, so a listening pose stays still on a hold and
     // no interactive rotation gets integrated twice on subsequent frames.
@@ -336,11 +341,24 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
     chinRest=T.MathUtils.damp(chinRest,time<chinUntil?.92:0,5.4,dt);
     const lift=clamp((Math.max(chinRest,motor.chin*.88)+motor.head*.18)*(1-.58*affection.amount),0,1);
     const look=watch.update(dt,time,calling,nap,affection,comfort,lift);
-    if(!state.attentive||busy){
-      const down=(state.pose.wash||0)*state.weight;
-      look.pan=look.tilt=look.turnEar=look.weight=0;
-      look.x=.055*down+state.pose.notice*state.weight*state.heading*.21;
-      look.y=-.15*down;
+    if(busy||state.asleep){
+      look.pan=look.tilt=look.turnEar=look.weight=look.x=look.y=0;
+    }else if(state.weight){
+      // The eyes go to the lifting paw before the muzzle dips. While she
+      // approaches, let the real hand gradually take over the gaze.
+      const t=state.progress,w=state.weight;
+      listenSide=T.MathUtils.damp(listenSide,.7*state.heading+.3*state.earSide,6,dt);
+      const ear=listenSide*w*pulse(t,.26,.78,1.18,1.93);
+      const glance=listenSide*w*pulse(t,.41,1.02,1.29,1.96);
+      const paw=w*pulse(t,4.35,4.97,6.91,7.43);
+      const notice=state.pose.notice*w*listenSide;
+      const hand=pulse(t,8.92,10.07,13.04,13.78);
+      look.pan=T.MathUtils.lerp(.18*glance+.06*notice,look.pan,hand);
+      look.tilt*=hand;
+      look.turnEar=T.MathUtils.lerp(.32*ear+.14*notice,look.turnEar,hand);
+      look.weight=T.MathUtils.lerp(Math.max(paw,Math.abs(ear),Math.abs(notice)),look.weight,hand);
+      look.x=T.MathUtils.lerp(.082*paw+.18*notice+.17*ear,look.x,hand);
+      look.y=T.MathUtils.lerp(-.17*paw+.045*glance,look.y,hand);
     }
     if(visitor&&play?.lookout){
       const {pose,weight}=play.lookout;
@@ -356,12 +374,6 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
       look.turnEar=pan*.57*weight;look.weight=weight;
       turn(bones.head,0,0,weight*(.088*Math.sin(play.age*2.45)-pose.raise*.14));
     }else lookPan=lookTilt=0;
-    if(strike){
-      const track=pulse(swing,0,.28,1.71,2.29);
-      const follow=Math.tanh((play.ball.x-route.x+.36)*.86)*track;
-      look.pan=follow*.47;look.tilt=-.35*track;
-      look.x=.29*follow;look.y=-.184*track;
-    }
     turn(bones.neck,(-.067*calling-.092*lift-.43*look.tilt)*wake,look.pan*.45,.027*lift*wake);
     turn(bones.head,(-.052*calling-.052*sniff-.143*lift+.028*motor.body-.57*look.tilt)*wake,look.pan*.55,-.018*lift-.126*look.pan);
     turn(bones.jaw,.021*sniff,0,0);
@@ -417,25 +429,17 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
         .058*sweep*smooth((u-.28)/.44)+.14*distal*tip,
         -distal*(.067*sweep+.17*tip+.017*comfort));
     }
-    // Cock the foreleg, then sweep through the yarn just as it takes off.
-    if(strike){
-      const raised=pulse(swing,.035,.40,.43,.75);
-      const advance=pulse(swing,.22,contactTime,.83,1.45);
-      const across=pulse(swing,contactTime-.14,contactTime+.17,.88,1.46);
-      const wind=pulse(swing,0,.38,.45,.74);
-      const side=play.direction;
-      bones.foreLowerL.position.add(v.set(side*(.042*wind-.038*across),.038*raised+.003*advance,.032*advance-.011*wind));
-      turn(bones.pasternL,-.27*raised,-.28*side*across,-.125*side*wind);
-      turn(bones.pawL,.24*raised+.08*advance,-.13*side*across,.11*side*advance);
-      turn(bones.head,.049*advance,0,-.087*wind*side);
-    }
+    restMotion(dt,{nap,quiet,still:!busy&&!state.weight,
+      attention:Math.max(affection.amount,look.weight,comfort,alert),recent:time-lastTouch});
     caress.update(dt,time);
     followCushion();
-    posture.apply(play?.lookout||state,state.heading,route);
+    posture.apply(play?.lookout||state,state.heading,play);
+    if(!quiet)trackBall(dt,play,look,wake*(1-state.weight));
     if(route){
       // The gaze, close-up camera and offered palm share one world-space anchor.
       posture.motion.add(headOrigin).applyAxisAngle(up,route.yaw).sub(headOrigin);
       posture.motion.x+=route.x;
+      posture.motion.z+=route.z;
     }
     model.updateMatrixWorld(true);
     // A shadow pass can reuse the previous frame's skin palette. Publish the
@@ -457,6 +461,6 @@ export function createRig(model,clips,profile,onReaction=()=>{},mobile=false,lig
     for(const proxy of pickers)proxy.geometry.dispose();
     pickMaterial.dispose();
   }
-  return {update,prepareWalk,syncContacts,pet,release,call,setPose,classify,pickers,partPoints,dispose,bones,tail,triangles,boneCount:allBones.length,
+  return {advance,update,prepareWalk,syncContacts,pet,release,call,setPose,classify,pickers,partPoints,dispose,bones,tail,triangles,boneCount:allBones.length,
     offerHand,placeHand:fur?.placeHand,watch,motion:posture.motion,nuzzle:caress.state,animationNames:clips.map(x=>x.name),renderMeshes,motor,state};
 }

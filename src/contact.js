@@ -69,8 +69,9 @@ export function cushionShadow(scene,renderer,rig,mobile=false){
   const patch=new T.Mesh(new T.PlaneGeometry(span,span),shade);
   patch.rotation.x=-Math.PI/2;patch.position.y=.002;patch.renderOrder=1;scene.add(patch);
   const oldColor=new T.Color();
-  function update(x=0){
+  function update(x=0,z=0){
     below.position.x=patch.position.x=x;
+    below.position.z=patch.position.z=z;
     const oldTarget=renderer.getRenderTarget(),oldBackground=scene.background;
     const oldShadow=renderer.shadowMap.enabled,oldAlpha=renderer.getClearAlpha();
     renderer.getClearColor(oldColor);
